@@ -227,6 +227,87 @@ void main() {
       );
     });
 
+    test('OpenAI drops a thinking-off alias for models that always reason',
+        () async {
+      final List<Map<String, dynamic>> controls = <Map<String, dynamic>>[
+        {'enable_thinking': false},
+        {
+          'thinking': {'type': 'disabled'},
+        },
+      ];
+      for (final Map<String, dynamic> control in controls) {
+        for (final String model in const [
+          'gpt-6.1-sol',
+          'gpt-6-astra',
+          'GPT-6.1-SOL',
+        ]) {
+          final Map<String, dynamic> body =
+              await OpenAIAdapter().convertRequest(
+            _request(),
+            _meta(model, control),
+          );
+          final String reason = '$model $control';
+          expect(body.containsKey('enable_thinking'), isFalse, reason: reason);
+          expect(body.containsKey('thinking'), isFalse, reason: reason);
+          expect(body.containsKey('reasoning_effort'), isFalse, reason: reason);
+        }
+      }
+    });
+
+    test('OpenAI still rejects an explicit reasoning_effort none on them',
+        () async {
+      final List<Map<String, dynamic>> controls = <Map<String, dynamic>>[
+        {'reasoning_effort': 'none'},
+        {'reasoning_effort': 'none', 'enable_thinking': false},
+      ];
+      for (final Map<String, dynamic> control in controls) {
+        for (final String model in const ['gpt-6.1-sol', 'gpt-6-astra']) {
+          await expectLater(
+            OpenAIAdapter().convertRequest(_request(), _meta(model, control)),
+            throwsA(
+              isA<UnsupportedRequestException>().having(
+                (UnsupportedRequestException e) => e.message,
+                'message',
+                contains('reasoning_effort: none'),
+              ),
+            ),
+            reason: '$model $control',
+          );
+        }
+      }
+    });
+
+    test('OpenAI still rejects reasoning_effort minimal on gpt-6.1-sol',
+        () async {
+      await expectLater(
+        OpenAIAdapter().convertRequest(
+          _request(),
+          _meta('gpt-6.1-sol', {'reasoning_effort': 'minimal'}),
+        ),
+        throwsA(isA<UnsupportedRequestException>()),
+      );
+    });
+
+    test('OpenAI keeps enabled effort on models that always reason', () async {
+      final Map<String, dynamic> body = await OpenAIAdapter().convertRequest(
+        _request(),
+        _meta('gpt-6.1-sol', {'reasoning_effort': 'high'}),
+      );
+      expect(body['reasoning_effort'], 'high');
+    });
+
+    test('OpenAI still maps thinking off to none where none is supported',
+        () async {
+      for (final String model in const ['gpt-6-luna', 'gpt-5.5']) {
+        final Map<String, dynamic> body = await OpenAIAdapter().convertRequest(
+          _request(),
+          _meta(model, {'enable_thinking': false}),
+        );
+        expect(body['reasoning_effort'], 'none', reason: model);
+        expect(body.containsKey('enable_thinking'), isFalse, reason: model);
+      }
+    });
+
     test('MiniMax rejects disabling thinking on M2.x', () {
       expect(
         () => ReasoningCompatibility.apply(
@@ -347,63 +428,97 @@ void main() {
   group('OpenAI adapter through the SDK client', () {
     test('thinking-off request reaches a non-reasoning model without aliases',
         () async {
-      final HttpServer upstream =
-          await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      addTearDown(() => upstream.close(force: true));
-      final List<Map<String, dynamic>> received = <Map<String, dynamic>>[];
-      upstream.listen((HttpRequest request) async {
-        final String payload = await utf8.decoder.bind(request).join();
-        received.add(jsonDecode(payload) as Map<String, dynamic>);
-        request.response
-          ..statusCode = 200
-          ..headers.contentType = ContentType.json
-          ..write(jsonEncode({
-            'id': 'chatcmpl-thinking-off',
-            'created': 1710000000,
-            'choices': [
-              {
-                'index': 0,
-                'finish_reason': 'stop',
-                'message': {'role': 'assistant', 'content': 'ok'},
-              },
-            ],
-            'usage': {
-              'prompt_tokens': 1,
-              'completion_tokens': 1,
-              'total_tokens': 2,
-            },
-          }));
-        await request.response.close();
-      });
+      final Map<String, dynamic> received =
+          await _sendThinkingOffThroughClient('deepseek-v4-flash');
 
-      final LiteOneApiClient client = LiteOneApiClient(
-        config: LiteOneApiClientConfig(
-          apiKey: 'sk-test',
-          baseUrl: 'http://127.0.0.1:${upstream.port}/v1',
-          adapter: 'openai',
-        ),
-      );
+      expect(received['model'], 'deepseek-v4-flash');
+      expect(received.containsKey('enable_thinking'), isFalse);
+      expect(received.containsKey('thinking'), isFalse);
+    });
 
-      final OpenAIChatCompletionModel result = await client.chat.create(
-        model: 'deepseek-v4-flash',
-        messages: [
-          OpenAIChatCompletionChoiceMessageModel(
-            role: OpenAIChatMessageRole.user,
-            content: [
-              OpenAIChatCompletionChoiceMessageContentItemModel.text('hello'),
-            ],
-          ),
-        ],
-        enableThinking: false,
-      );
+    test('thinking-off request does not fail on models that always reason',
+        () async {
+      for (final String model in const ['gpt-6.1-sol', 'gpt-6-astra']) {
+        final Map<String, dynamic> received =
+            await _sendThinkingOffThroughClient(model);
 
-      expect(result.choices.first.message.content!.first.text, 'ok');
-      expect(received, hasLength(1));
-      expect(received.single['model'], 'deepseek-v4-flash');
-      expect(received.single.containsKey('enable_thinking'), isFalse);
-      expect(received.single.containsKey('thinking'), isFalse);
+        expect(received['model'], model);
+        expect(received.containsKey('enable_thinking'), isFalse, reason: model);
+        expect(received.containsKey('thinking'), isFalse, reason: model);
+        expect(received.containsKey('reasoning_effort'), isFalse,
+            reason: model);
+      }
+    });
+
+    test('thinking-off request becomes reasoning_effort none where supported',
+        () async {
+      final Map<String, dynamic> received =
+          await _sendThinkingOffThroughClient('gpt-6-luna');
+
+      expect(received['model'], 'gpt-6-luna');
+      expect(received['reasoning_effort'], 'none');
+      expect(received.containsKey('enable_thinking'), isFalse);
     });
   });
+}
+
+/// Sends `enableThinking: false` for [model] through [LiteOneApiClient]'s
+/// OpenAI adapter to a local stub upstream and returns the JSON body the
+/// upstream received.
+Future<Map<String, dynamic>> _sendThinkingOffThroughClient(String model) async {
+  final HttpServer upstream =
+      await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  addTearDown(() => upstream.close(force: true));
+  final List<Map<String, dynamic>> received = <Map<String, dynamic>>[];
+  upstream.listen((HttpRequest request) async {
+    final String payload = await utf8.decoder.bind(request).join();
+    received.add(jsonDecode(payload) as Map<String, dynamic>);
+    request.response
+      ..statusCode = 200
+      ..headers.contentType = ContentType.json
+      ..write(jsonEncode({
+        'id': 'chatcmpl-thinking-off',
+        'created': 1710000000,
+        'choices': [
+          {
+            'index': 0,
+            'finish_reason': 'stop',
+            'message': {'role': 'assistant', 'content': 'ok'},
+          },
+        ],
+        'usage': {
+          'prompt_tokens': 1,
+          'completion_tokens': 1,
+          'total_tokens': 2,
+        },
+      }));
+    await request.response.close();
+  });
+
+  final LiteOneApiClient client = LiteOneApiClient(
+    config: LiteOneApiClientConfig(
+      apiKey: 'sk-test',
+      baseUrl: 'http://127.0.0.1:${upstream.port}/v1',
+      adapter: 'openai',
+    ),
+  );
+
+  final OpenAIChatCompletionModel result = await client.chat.create(
+    model: model,
+    messages: [
+      OpenAIChatCompletionChoiceMessageModel(
+        role: OpenAIChatMessageRole.user,
+        content: [
+          OpenAIChatCompletionChoiceMessageContentItemModel.text('hello'),
+        ],
+      ),
+    ],
+    enableThinking: false,
+  );
+
+  expect(result.choices.first.message.content!.first.text, 'ok');
+  expect(received, hasLength(1));
+  return received.single;
 }
 
 Request _request() =>

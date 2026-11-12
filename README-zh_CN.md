@@ -59,7 +59,7 @@ Anthropic 的 OpenAI SDK 兼容端点适合基本 Chat Completions 调用；`res
 
 协议支持取决于具体模型和上游产品。比如 Responses 的历史关联、内置工具和多模态能力，以及 Messages 的 thinking、内容块和工具能力，应按对应厂商当前文档和模型范围使用。混元 Responses 与 Messages 走 TokenHub；TokenHub 的 Responses 支持列表按模型区分。MiniMax 官方 Anthropic 接口目前列出的模型为 `MiniMax-M3.1-Flash` 和 `MiniMax-M3`。
 
-网关接受 OpenAI 的 `reasoning_effort`，以及兼容别名 `enable_thinking`、`thinking.type`，并根据所选模型转换为其官方 API 参数。豆包的 `encrypted_content` 会随 assistant 消息和流式响应透传；Dart SDK facade 可通过消息的 `encryptedContent` 读取，并会在后续请求中自动回传。豆包的 `max_tokens` 与 `max_completion_tokens` 不能同时传入。混元 Hy3 的档位会映射到 `none`、`low`、`high`，Hy4 Preview 映射到 `none`、`high`。
+网关接受 OpenAI 的 `reasoning_effort`，以及兼容别名 `enable_thinking`、`thinking.type`，并根据所选模型转换为其官方 API 参数。在 OpenAI adapter 上，关闭思考的别名只是尽力而为：对无法关闭推理的模型（没有推理开关的模型、`gpt-6.1-sol`、`gpt-6-astra`），该别名会被丢弃而不是让请求失败；但对这些模型显式传入 `reasoning_effort: none` 仍会被拒绝。豆包的 `encrypted_content` 会随 assistant 消息和流式响应透传；Dart SDK facade 可通过消息的 `encryptedContent` 读取，并会在后续请求中自动回传。豆包的 `max_tokens` 与 `max_completion_tokens` 不能同时传入。混元 Hy3 的档位会映射到 `none`、`low`、`high`，Hy4 Preview 映射到 `none`、`high`。
 
 混元默认映射到 TokenHub 广州站；新加坡站可在请求中指定 `base_url: "https://tokenhub-intl.tencentcloudmaas.com/v1"`，`hunyuan` adapter 会沿用。Responses 和 Messages 的 Kimi 默认映射使用 Moonshot 国际站 `api.moonshot.ai`，Chat Completions 保持原有路由。
 

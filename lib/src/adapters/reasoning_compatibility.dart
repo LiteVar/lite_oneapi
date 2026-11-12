@@ -332,6 +332,15 @@ class ReasoningCompatibility {
           );
         }
         if (!enabled && _isOpenAiNoneUnsupported(normalizedModel)) {
+          // These models always reason. A thinking-off alias
+          // (`enable_thinking: false` / `thinking.type: disabled`) is only a
+          // best-effort hint, so drop it and let the model use its default
+          // effort instead of failing the whole request. The aliases were
+          // removed above. An explicit `reasoning_effort: none` is a direct
+          // request that cannot be satisfied, so it is still rejected.
+          if (effort == null) {
+            return body;
+          }
           throw UnsupportedRequestException(
             'Model `$model` does not support `reasoning_effort: none`.',
           );
