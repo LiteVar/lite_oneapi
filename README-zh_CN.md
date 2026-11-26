@@ -69,6 +69,10 @@ Anthropic 的 OpenAI SDK 兼容端点适合基本 Chat Completions 调用；`res
 
 网关提供 OpenRouter 媒体接口 `/api/v1/images` 和 `/api/v1/videos`，视频支持提交、查询及下载。把 `bin/media-example.json` 复制为 `bin/media.json`，填写要使用的上游配置。示例包含火山方舟、阿里百炼、Agnes AI、可灵、Vidu、MiniMax 的新版接口，以及本地 Qwen Image、Bonsai Image、MiniMax H3 和 ComfyUI 工作流。参见[媒体配置和请求示例](docs/media.md)。
 
+#### 音乐生成
+
+网关在 `/v1/music` 提供 OpenMusic 接口，接入 MiniMax、ElevenLabs、Mureka 和 Google Lyria，以及本地 ACE-Step、MiniMax Music 3、YuE2-3B、Stable Audio 3 Small-Music 和 Magenta RealTime 2。接口支持查询模型能力、提交任务、查询状态和下载音轨。将 `bin/music-example.json` 复制为 `bin/music.json` 后配置所需模型。参见[音乐配置与请求示例](docs/music.md)。
+
 #### 使用方法
 
 1. 如果使用`ApiKey`转换，则需要在`/bin/server.dart`同级目录，创建`env.json`，格式如下：

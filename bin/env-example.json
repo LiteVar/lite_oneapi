@@ -33,6 +33,24 @@
         "apiKey": "sk-ddd"
       }
     ],
+    "elevenlabs": [
+      {
+        "type": "bearer",
+        "apiKey": "your-elevenlabs-api-key"
+      }
+    ],
+    "mureka": [
+      {
+        "type": "bearer",
+        "apiKey": "your-mureka-api-key"
+      }
+    ],
+    "lyria": [
+      {
+        "type": "bearer",
+        "apiKey": "your-gemini-api-key"
+      }
+    ],
     "agnes": [
       {
         "type": "bearer",

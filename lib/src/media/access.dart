@@ -52,13 +52,35 @@ class MediaAccess {
     bool requiresKey,
     Future<T> Function(String?) action,
   ) async {
-    if (!requiresKey) return action(null);
-    if (!managed) return action(clientKey);
-    final pool = pools[model.keyName];
+    final lease = leaseKey(
+      clientKey,
+      model.keyName,
+      requiresKey,
+      adapter: model.adapter,
+    );
+    try {
+      return await action(lease.key);
+    } finally {
+      lease.release?.call();
+    }
+  }
+
+  bool hasKey(String keyName) =>
+      !managed || pools[keyName]?.items.isNotEmpty == true;
+
+  ({String? key, void Function()? release}) leaseKey(
+    String clientKey,
+    String keyName,
+    bool requiresKey, {
+    required String adapter,
+  }) {
+    if (!requiresKey) return (key: null, release: null);
+    if (!managed) return (key: clientKey, release: null);
+    final pool = pools[keyName];
     if (pool == null || pool.items.isEmpty) {
       throw MediaException(
         503,
-        'No upstream API key is configured for ${model.adapter}.',
+        'No upstream API key is configured for $adapter.',
       );
     }
     final IndexItem<ApiKey> selected;
@@ -68,9 +90,13 @@ class MediaAccess {
       throw const MediaException(429, 'All upstream API keys are busy.');
     }
     try {
-      return await action(_rawKey(selected.item));
-    } finally {
+      return (
+        key: _rawKey(selected.item),
+        release: () => pool.release(selected.id),
+      );
+    } on MediaException {
       pool.release(selected.id);
+      rethrow;
     }
   }
 

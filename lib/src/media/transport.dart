@@ -41,6 +41,7 @@ class MediaTransport {
     Json? body,
     Map<String, String> headers = const {},
     Duration timeout = mediaQueryTimeout,
+    int responseLimit = mediaMaxBody,
   }) async {
     final request = http.Request(method, uri)
       ..followRedirects = false
@@ -49,21 +50,21 @@ class MediaTransport {
       request.headers.addAll(mediaJsonHeaders);
       request.body = jsonEncode(body);
     }
-    return sendJson(request, timeout: timeout);
+    return sendJson(request, timeout: timeout, responseLimit: responseLimit);
   }
 
   Future<Json> sendJson(
     http.BaseRequest request, {
     Duration timeout = mediaQueryTimeout,
+    int responseLimit = mediaMaxBody,
   }) async {
-    final response = await _send(request, timeout);
+    final response = await sendBinary(request, timeout: timeout);
     final status = response.statusCode;
-    await _check(response);
     if (status == 204) return const {};
     try {
       final bytes = await readMediaBytes(
         response.stream.timeout(timeout),
-        mediaMaxBody,
+        responseLimit,
       );
       final raw = jsonDecode(utf8.decode(bytes));
       if (raw is Json) return raw;
@@ -124,7 +125,14 @@ class MediaTransport {
       ..followRedirects = false
       ..headers.addAll({'accept': 'image/png', ...mediaJsonHeaders})
       ..body = jsonEncode(body);
-    final response = await _send(request, mediaImageTimeout);
+    return sendBinary(request, timeout: mediaImageTimeout);
+  }
+
+  Future<http.StreamedResponse> sendBinary(
+    http.BaseRequest request, {
+    Duration timeout = mediaQueryTimeout,
+  }) async {
+    final response = await _send(request, timeout);
     await _check(response);
     return response;
   }

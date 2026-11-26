@@ -8,5 +8,7 @@
 bin/env.json
 bin/media.json
 bin/media-jobs/
+bin/music.json
+bin/music-jobs/
 lite_oneapi.iml
 pubspec.lock

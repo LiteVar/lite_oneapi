@@ -74,6 +74,15 @@ The example covers Ark, Alibaba Model Studio, Agnes AI, Kling, Vidu, MiniMax,
 local Qwen Image, local Bonsai Image, local MiniMax H3, and ComfyUI.
 See [media configuration and examples](docs/media.md).
 
+#### Music generation
+
+The OpenMusic API at `/v1/music` supports MiniMax, ElevenLabs, Mureka, and
+Google Lyria, plus local ACE-Step, MiniMax Music 3, YuE2-3B, Stable Audio 3
+Small-Music, and Magenta RealTime 2.
+Clients can discover model capabilities, submit tasks, check their status, and
+download audio. Copy `bin/music-example.json` to `bin/music.json` to configure
+the models you use. See [music setup and request examples](docs/music.md).
+
 #### How to Use
 
 1. If need `ApiKey` converting, in the same directory as `/bin/server.dart`, create an `env.json` file with the following format:

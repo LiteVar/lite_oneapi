@@ -9,3 +9,5 @@ build/
 .packages
 bin/media.json
 bin/media-jobs/
+bin/music.json
+bin/music-jobs/
