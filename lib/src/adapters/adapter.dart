@@ -34,29 +34,36 @@ abstract class LLMAdapter {
   Future<Response> doResponse(Response response, Meta meta);
 
   Future<Response> doRequestHelper(Request request, Meta meta) async {
-    final String requestMethod = getRequestMethod(request, meta);
-    final String requestURL = getRequestURL(request, meta);
-    logger.log(LogModule.adapter, "doRequestHelper",
-        detail: "requestURL: $requestURL", level: Level.FINEST);
-    final Map<String, String> headers = setupRequestHeaders(request, meta);
-    logger.log(LogModule.adapter, "doRequestHelper",
-        detail: "API headers: ${jsonEncode(_redactHeaders(headers))}",
-        level: Level.FINEST);
-    final Map<String, String> newHeaders = _filterHeaders(headers, meta);
-    final Map<String, dynamic> adaptRequestBody =
-        await convertRequest(request, meta);
-    logger.log(LogModule.adapter, "doRequestHelper",
-        detail: "adaptRequestBody: ${jsonEncode(adaptRequestBody)}",
-        level: Level.FINEST);
+    final String requestMethod;
+    final String requestURL;
+    final Map<String, String> newHeaders;
+    final String requestBody;
+    try {
+      requestMethod = getRequestMethod(request, meta);
+      requestURL = getRequestURL(request, meta);
+      logger.log(LogModule.adapter, "doRequestHelper",
+          detail: "requestURL: $requestURL", level: Level.FINEST);
+      final Map<String, String> headers = setupRequestHeaders(request, meta);
+      logger.log(LogModule.adapter, "doRequestHelper",
+          detail: "API headers: ${jsonEncode(_redactHeaders(headers))}",
+          level: Level.FINEST);
+      newHeaders = _filterHeaders(headers, meta);
+      requestBody = jsonEncode(await convertRequest(request, meta));
+      logger.log(LogModule.adapter, "doRequestHelper",
+          detail: "adaptRequestBody: $requestBody", level: Level.FINEST);
+    } catch (_) {
+      _releaseApiKey(meta);
+      rethrow;
+    }
 
     if (meta.isStream) {
       Response response = await ApiClient.requestSSE(
-          requestMethod, requestURL, newHeaders, jsonEncode(adaptRequestBody),
+          requestMethod, requestURL, newHeaders, requestBody,
           onRequestSent: () async => _releaseApiKey(meta));
       return doResponse(response, meta);
     } else {
       Response response = await ApiClient.request(
-          requestMethod, requestURL, newHeaders, jsonEncode(adaptRequestBody),
+          requestMethod, requestURL, newHeaders, requestBody,
           onRequestSent: () async => _releaseApiKey(meta));
       return doResponse(response, meta);
     }
@@ -117,12 +124,10 @@ abstract class LLMAdapter {
       });
 
   void _releaseApiKey(Meta meta) {
-    if (meta.useOriginalAuthorization ||
-        (config.mode != null && config.mode!.transparent == true) ||
-        env == null) {
-      return;
+    final key = meta.indexApiKey;
+    if (key != null) {
+      adapterKeyPools?[meta.adapterName]?.release(key.id);
     }
-    adapterKeyPools![meta.adapterName]?.release(meta.indexApiKey!.id);
   }
 }
 
