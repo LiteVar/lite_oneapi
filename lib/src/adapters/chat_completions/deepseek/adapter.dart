@@ -12,13 +12,14 @@ class DeepSeekAdapter extends OpenAIAdapter {
   String get providerName => 'deepseek';
 
   @override
-  void init(Meta meta) {
-    if (meta.mode != RelayMode.ChatCompletions) return;
-
-    final Map<String, dynamic> requestBody = jsonDecode(meta.requestBody);
-    if (_usesBetaFeatures(requestBody) && !meta.baseUrl.endsWith("/beta")) {
-      meta.baseUrl = "${meta.baseUrl}/beta";
+  String getRequestURL(Request request, Meta meta) {
+    final String url = super.getRequestURL(request, meta);
+    if (Uri.tryParse(url)?.pathSegments.contains('beta') == true) {
+      throw UnsupportedRequestException(
+        'DeepSeek requires a stable upstream URL. Remove the `/beta` path segment.',
+      );
     }
+    return url;
   }
 
   @override
@@ -50,6 +51,11 @@ class DeepSeekAdapter extends OpenAIAdapter {
       }
       final Map<String, dynamic> message =
           Map<String, dynamic>.from(rawMessage);
+      if (message['prefix'] == true) {
+        throw UnsupportedRequestException(
+          'DeepSeek `prefix: true` requires the Beta API.',
+        );
+      }
       if (message['role'] == 'developer') message['role'] = 'system';
       if (message.containsKey('content')) {
         message['content'] = _convertContent(message['content'], message);
@@ -87,6 +93,15 @@ class DeepSeekAdapter extends OpenAIAdapter {
         };
       }).toList(growable: false);
     }
+    final dynamic tools = data['tools'];
+    if (tools is List && tools.any((dynamic tool) {
+      final dynamic function = tool is Map ? tool['function'] : null;
+      return function is Map && function['strict'] == true;
+    })) {
+      throw UnsupportedRequestException(
+        'DeepSeek tool `strict: true` requires the Beta API.',
+      );
+    }
     if (data['tool_choice'] == null && data['function_call'] != null) {
       final dynamic functionCall = data['function_call'];
       if (functionCall is Map) {
@@ -107,14 +122,6 @@ class DeepSeekAdapter extends OpenAIAdapter {
       );
     }
     return data;
-  }
-
-  bool _usesBetaFeatures(Map<String, dynamic> requestBody) {
-    final dynamic messages = requestBody['messages'];
-    if (messages is! List) return false;
-    return messages.any((dynamic message) =>
-        message is Map &&
-        (message['prefix'] == true || message['reasoning_content'] != null));
   }
 
   dynamic _convertContent(dynamic content, Map<String, dynamic> message) {

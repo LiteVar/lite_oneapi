@@ -17,7 +17,7 @@ class Meta {
   String? endpoint;
   bool useOriginalAuthorization = false;
   late String originalApiKeyWithBearer;
-  late IndexApiKey? indexApiKey;
+  IndexApiKey? indexApiKey;
   late RelayMode mode;
 
   Meta(
