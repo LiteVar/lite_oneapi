@@ -65,6 +65,15 @@ Hunyuan mappings default to Tencent TokenHub's Guangzhou endpoint. For the Singa
 
 ### HTTP Gateway
 
+#### Image and video generation
+
+The gateway serves the OpenRouter media API at `/api/v1/images` and
+`/api/v1/videos`. The video API includes job status and content downloads. Copy
+`bin/media-example.json` to `bin/media.json` and configure the upstreams you use.
+The example covers Ark, Alibaba Model Studio, Agnes AI, Kling, Vidu, MiniMax,
+local Qwen Image, local Bonsai Image, local MiniMax H3, and ComfyUI.
+See [media configuration and examples](docs/media.md).
+
 #### How to Use
 
 1. If need `ApiKey` converting, in the same directory as `/bin/server.dart`, create an `env.json` file with the following format:

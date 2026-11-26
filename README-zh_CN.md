@@ -65,6 +65,10 @@ Anthropic 的 OpenAI SDK 兼容端点适合基本 Chat Completions 调用；`res
 
 ### HTTP 网关
 
+#### 生图和生视频
+
+网关提供 OpenRouter 媒体接口 `/api/v1/images` 和 `/api/v1/videos`，视频支持提交、查询及下载。把 `bin/media-example.json` 复制为 `bin/media.json`，填写要使用的上游配置。示例包含火山方舟、阿里百炼、Agnes AI、可灵、Vidu、MiniMax 的新版接口，以及本地 Qwen Image、Bonsai Image、MiniMax H3 和 ComfyUI 工作流。参见[媒体配置和请求示例](docs/media.md)。
+
 #### 使用方法
 
 1. 如果使用`ApiKey`转换，则需要在`/bin/server.dart`同级目录，创建`env.json`，格式如下：

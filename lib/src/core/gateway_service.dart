@@ -10,6 +10,8 @@ import 'package:lite_oneapi/src/define.dart';
 import 'package:lite_oneapi/src/api/meta.dart';
 import 'package:lite_oneapi/src/config.dart';
 import 'package:lite_oneapi/src/model.dart';
+import 'package:lite_oneapi/src/media/gateway.dart';
+import 'package:lite_oneapi/src/media/route.dart';
 import 'package:lite_oneapi/src/utils/pool.dart';
 import 'package:lite_oneapi/src/utils/logger.dart';
 import 'package:logging/logging.dart';
@@ -26,7 +28,15 @@ class PreparedGatewayRequest {
 }
 
 class LiteOneApiGatewayService {
+  final MediaGateway? mediaGateway;
+
+  LiteOneApiGatewayService({this.mediaGateway});
+
   Future<Response> handleHttp(Request request) async {
+    final mediaRoute = MediaRoute.fromRequest(request);
+    if (mediaRoute != null) {
+      return (mediaGateway ?? configuredMediaGateway).handle(request, mediaRoute);
+    }
     final String payload = await request.readAsString();
     logger.log(LogModule.api, "Request handle",
         detail: payload, level: Level.FINEST);
