@@ -318,18 +318,14 @@ class ReasoningCompatibility {
         body.remove('enable_thinking');
         body.remove('thinking');
         if (!_supportsOpenAiReasoning(normalizedModel)) {
-          if (effort != null && !hasEnableThinking && !hasThinking) {
-            return body;
-          }
-          // A model without a reasoning switch cannot be asked to think, so a
-          // request that only turns thinking off is already satisfied. The
-          // aliases were removed above; do not fail the whole request for it.
-          if (!enabled) {
-            return body;
-          }
-          throw UnsupportedRequestException(
-            'Model `$model` does not expose a compatible reasoning control.',
-          );
+          // A model without a reasoning switch can neither be asked to think
+          // nor to stop thinking. `enable_thinking` and `thinking.type` are
+          // only best-effort hints on this adapter and were removed above, so
+          // do not fail the whole request for either state. Agent sessions fix
+          // the thinking preference when they are created and keep it when the
+          // model is switched per task, so the hint can describe another model.
+          // An explicit `reasoning_effort` is passed through untouched.
+          return body;
         }
         if (!enabled && _isOpenAiNoneUnsupported(normalizedModel)) {
           // These models always reason. A thinking-off alias

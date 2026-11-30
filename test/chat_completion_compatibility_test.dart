@@ -216,15 +216,76 @@ void main() {
       }
     });
 
-    test('OpenAI still rejects enabling thinking on models without a switch',
+    test('OpenAI drops a thinking-on alias for models without a reasoning switch',
+        () async {
+      final List<Map<String, dynamic>> controls = <Map<String, dynamic>>[
+        {'enable_thinking': true},
+        {
+          'thinking': {'type': 'enabled'},
+        },
+        {
+          'thinking': {'type': 'adaptive'},
+        },
+      ];
+      for (final Map<String, dynamic> control in controls) {
+        for (final String model in const [
+          'deepseek-v4.1-flash',
+          'qwen3.8-flash',
+          'claude-haiku-5-5',
+          'gpt-4o',
+        ]) {
+          final Map<String, dynamic> body =
+              await OpenAIAdapter().convertRequest(
+            _request(),
+            _meta(model, control),
+          );
+          final String reason = '$model $control';
+          expect(body.containsKey('enable_thinking'), isFalse, reason: reason);
+          expect(body.containsKey('thinking'), isFalse, reason: reason);
+          expect(body.containsKey('reasoning_effort'), isFalse, reason: reason);
+        }
+      }
+    });
+
+    test('OpenAI keeps an explicit effort next to a thinking-on alias',
+        () async {
+      final Map<String, dynamic> body = await OpenAIAdapter().convertRequest(
+        _request(),
+        _meta('deepseek-v4.1-flash', {
+          'reasoning_effort': 'high',
+          'enable_thinking': true,
+        }),
+      );
+      expect(body['reasoning_effort'], 'high');
+      expect(body.containsKey('enable_thinking'), isFalse);
+      expect(body.containsKey('thinking'), isFalse);
+    });
+
+    test('OpenAI still rejects an effort that conflicts with the alias',
         () async {
       await expectLater(
         OpenAIAdapter().convertRequest(
           _request(),
-          _meta('gpt-4o', {'enable_thinking': true}),
+          _meta('deepseek-v4.1-flash', {
+            'reasoning_effort': 'none',
+            'enable_thinking': true,
+          }),
         ),
         throwsA(isA<UnsupportedRequestException>()),
       );
+    });
+
+    test('OpenAI reasoning models do not turn a thinking-on alias into an effort',
+        () async {
+      for (final String model in const ['gpt-6-luna', 'gpt-5.5']) {
+        final Map<String, dynamic> body = await OpenAIAdapter().convertRequest(
+          _request(),
+          _meta(model, {'enable_thinking': true}),
+        );
+        expect(body.containsKey('enable_thinking'), isFalse, reason: model);
+        expect(body.containsKey('thinking'), isFalse, reason: model);
+        expect(body.containsKey('reasoning_effort'), isFalse, reason: model);
+      }
     });
 
     test('OpenAI drops a thinking-off alias for models that always reason',
@@ -429,7 +490,8 @@ void main() {
     test('thinking-off request reaches a non-reasoning model without aliases',
         () async {
       final Map<String, dynamic> received =
-          await _sendThinkingOffThroughClient('deepseek-v4-flash');
+          await _sendThinkingThroughClient('deepseek-v4-flash',
+              enableThinking: false);
 
       expect(received['model'], 'deepseek-v4-flash');
       expect(received.containsKey('enable_thinking'), isFalse);
@@ -440,7 +502,7 @@ void main() {
         () async {
       for (final String model in const ['gpt-6.1-sol', 'gpt-6-astra']) {
         final Map<String, dynamic> received =
-            await _sendThinkingOffThroughClient(model);
+            await _sendThinkingThroughClient(model, enableThinking: false);
 
         expect(received['model'], model);
         expect(received.containsKey('enable_thinking'), isFalse, reason: model);
@@ -453,19 +515,54 @@ void main() {
     test('thinking-off request becomes reasoning_effort none where supported',
         () async {
       final Map<String, dynamic> received =
-          await _sendThinkingOffThroughClient('gpt-6-luna');
+          await _sendThinkingThroughClient('gpt-6-luna', enableThinking: false);
 
       expect(received['model'], 'gpt-6-luna');
       expect(received['reasoning_effort'], 'none');
       expect(received.containsKey('enable_thinking'), isFalse);
     });
+
+    test('thinking-on request does not fail on models without a switch',
+        () async {
+      for (final String model in const [
+        'deepseek-v4.1-flash',
+        'qwen3.6-35b-a3b',
+        'claude-haiku-5-5',
+      ]) {
+        final Map<String, dynamic> received =
+            await _sendThinkingThroughClient(model, enableThinking: true);
+
+        expect(received['model'], model);
+        expect(received.containsKey('enable_thinking'), isFalse, reason: model);
+        expect(received.containsKey('thinking'), isFalse, reason: model);
+        expect(received.containsKey('reasoning_effort'), isFalse,
+            reason: model);
+      }
+    });
+
+    test('thinking-on request keeps the default effort on reasoning models',
+        () async {
+      for (final String model in const ['gpt-6-luna', 'gpt-6.1-sol']) {
+        final Map<String, dynamic> received =
+            await _sendThinkingThroughClient(model, enableThinking: true);
+
+        expect(received['model'], model);
+        expect(received.containsKey('enable_thinking'), isFalse, reason: model);
+        expect(received.containsKey('thinking'), isFalse, reason: model);
+        expect(received.containsKey('reasoning_effort'), isFalse,
+            reason: model);
+      }
+    });
   });
 }
 
-/// Sends `enableThinking: false` for [model] through [LiteOneApiClient]'s
-/// OpenAI adapter to a local stub upstream and returns the JSON body the
-/// upstream received.
-Future<Map<String, dynamic>> _sendThinkingOffThroughClient(String model) async {
+/// Sends `enableThinking: [enableThinking]` for [model] through
+/// [LiteOneApiClient]'s OpenAI adapter to a local stub upstream and returns the
+/// JSON body the upstream received.
+Future<Map<String, dynamic>> _sendThinkingThroughClient(
+  String model, {
+  required bool enableThinking,
+}) async {
   final HttpServer upstream =
       await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   addTearDown(() => upstream.close(force: true));
@@ -477,7 +574,7 @@ Future<Map<String, dynamic>> _sendThinkingOffThroughClient(String model) async {
       ..statusCode = 200
       ..headers.contentType = ContentType.json
       ..write(jsonEncode({
-        'id': 'chatcmpl-thinking-off',
+        'id': 'chatcmpl-thinking-control',
         'created': 1710000000,
         'choices': [
           {
@@ -513,7 +610,7 @@ Future<Map<String, dynamic>> _sendThinkingOffThroughClient(String model) async {
         ],
       ),
     ],
-    enableThinking: false,
+    enableThinking: enableThinking,
   );
 
   expect(result.choices.first.message.content!.first.text, 'ok');
