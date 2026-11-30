@@ -1,3 +1,10 @@
+## 0.4.0
+
+- Add OpenRouter-compatible image and video generation endpoints with model discovery, video job polling, and downloads.
+- Add an OpenMusic gateway for cloud and local music backends with persistent tasks, idempotent submission, and audio downloads.
+- Keep DeepSeek Chat Completions on stable endpoints and return clear errors for beta-only options.
+- Ignore thinking aliases for OpenAI models without a reasoning switch while passing through explicit `reasoning_effort`.
+
 ## 0.3.3
 
 - Ignore thinking-off controls for OpenAI-compatible models that do not expose a reasoning switch.

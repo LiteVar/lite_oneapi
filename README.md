@@ -72,7 +72,7 @@ The gateway serves the OpenRouter media API at `/api/v1/images` and
 `bin/media-example.json` to `bin/media.json` and configure the upstreams you use.
 The example covers Ark, Alibaba Model Studio, Agnes AI, Kling, Vidu, MiniMax,
 local Qwen Image, local Bonsai Image, local MiniMax H3, and ComfyUI.
-See [media configuration and examples](docs/media.md).
+See [media configuration and examples](doc/media.md).
 
 #### Music generation
 
@@ -81,7 +81,7 @@ Google Lyria, plus local ACE-Step, MiniMax Music 3, YuE2-3B, Stable Audio 3
 Small-Music, and Magenta RealTime 2.
 Clients can discover model capabilities, submit tasks, check their status, and
 download audio. Copy `bin/music-example.json` to `bin/music.json` to configure
-the models you use. See [music setup and request examples](docs/music.md).
+the models you use. See [music setup and request examples](doc/music.md).
 
 #### How to Use
 
