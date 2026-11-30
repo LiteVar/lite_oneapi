@@ -5,37 +5,53 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:shelf/shelf.dart';
 
+import '../adapters/images/agnes/adapter.dart';
+import '../adapters/images/bonsai/adapter.dart';
+import '../adapters/images/comfyui/adapter.dart';
+import '../adapters/images/doubao/adapter.dart';
+import '../adapters/images/kling/adapter.dart';
+import '../adapters/images/minimax/adapter.dart';
+import '../adapters/images/qwen/adapter.dart';
+import '../adapters/images/vidu/adapter.dart';
+import '../adapters/media/adapter.dart';
+import '../adapters/videos/agnes/adapter.dart';
+import '../adapters/videos/comfyui/adapter.dart';
+import '../adapters/videos/doubao/adapter.dart';
+import '../adapters/videos/kling/adapter.dart';
+import '../adapters/videos/minimax/adapter.dart';
+import '../adapters/videos/qwen/adapter.dart';
+import '../adapters/videos/vidu/adapter.dart';
 import '../config.dart';
 import '../utils/dir.dart';
 import 'access.dart';
-import 'adapter.dart';
 import 'jobs.dart';
 import 'model.dart';
-import 'providers/agnes.dart';
-import 'providers/ark.dart';
-import 'providers/bonsai.dart';
-import 'providers/comfyui.dart';
-import 'providers/dashscope.dart';
-import 'providers/kling.dart';
-import 'providers/minimax.dart';
-import 'providers/vidu.dart';
 import 'route.dart';
 import 'transport.dart';
 
 final MediaGateway configuredMediaGateway = MediaGateway.fromEnvironment();
 
 class MediaGateway {
-  static const _adapters = <String, MediaAdapter>{
-    'doubao': ArkMediaAdapter(),
-    'qwen': DashScopeMediaAdapter(),
-    'agnes': AgnesMediaAdapter(),
-    'kling': KlingMediaAdapter(),
-    'vidu': ViduMediaAdapter(),
-    'minimax': MiniMaxMediaAdapter(),
-    'comfyui': ComfyMediaAdapter(),
-    'local-qwen-image': ComfyMediaAdapter(MediaKind.images),
-    'local-minimax-h3': ComfyMediaAdapter(MediaKind.videos),
+  static const _imageAdapters = <String, ImageAdapter>{
+    'doubao': DoubaoImageAdapter(),
+    'qwen': QwenImageAdapter(),
+    'agnes': AgnesImageAdapter(),
+    'kling': KlingImageAdapter(),
+    'vidu': ViduImageAdapter(),
+    'minimax': MiniMaxImageAdapter(),
+    'comfyui': ComfyImageAdapter(),
+    'local-qwen-image': ComfyImageAdapter(),
     'local-bonsai-image': BonsaiImageAdapter(),
+  };
+  static const _videoAdapters = <String, VideoAdapter>{
+    'doubao': DoubaoVideoAdapter(),
+    'qwen': QwenVideoAdapter(),
+    'agnes': AgnesVideoAdapter(),
+    'kling': KlingVideoAdapter(),
+    'vidu': ViduVideoAdapter(),
+    'minimax': MiniMaxVideoAdapter(),
+    'comfyui': ComfyVideoAdapter(),
+    'local-minimax-h3': ComfyVideoAdapter(),
   };
 
   final Map<MediaKind, Map<String, MediaModel>> _models = {
@@ -53,12 +69,11 @@ class MediaGateway {
     http.Client? httpClient,
   }) : transport = MediaTransport(httpClient) {
     for (final model in models) {
-      final adapter = _adapters[model.adapter];
-      final supported = adapter?.parameters(model.kind);
-      if (supported == null) {
+      final adapter = _adapterFor(model);
+      if (adapter == null) {
         throw FormatException('Invalid media adapter for ${model.id}.');
       }
-      if (!supported.containsAll(model.parameters.keys)) {
+      if (!adapter.parameters.containsAll(model.parameters.keys)) {
         throw FormatException('Invalid supportedParameters for ${model.id}.');
       }
       final catalog = _models[model.kind]!;
@@ -68,6 +83,11 @@ class MediaGateway {
       catalog[model.id] = model;
     }
   }
+
+  static MediaAdapter? _adapterFor(MediaModel model) => switch (model.kind) {
+    MediaKind.images => _imageAdapters[model.adapter],
+    MediaKind.videos => _videoAdapters[model.adapter],
+  };
 
   factory MediaGateway.fromEnvironment() {
     final path = Platform.environment['LITE_ONEAPI_MEDIA_CONFIG'];
@@ -126,8 +146,8 @@ class MediaGateway {
         final clientKey = access.authenticate(request);
         final input = await _input(request, route.kind);
         final model = _findModel(route.kind, input.model);
-        final adapter = _adapters[model.adapter]!;
-        input.validate(model, adapter.parameters(route.kind)!);
+        final adapter = _adapterFor(model)!;
+        input.validate(model, adapter.parameters);
         if (input.stream) {
           throw const MediaException(
             400,
@@ -139,16 +159,17 @@ class MediaGateway {
         ) async {
           final context = MediaContext(model, transport, key);
           try {
-            return route.kind == MediaKind.images
-                ? await _image(context, adapter, input)
-                : await _submitVideo(
-                    request,
-                    route,
-                    clientKey,
-                    context,
-                    adapter,
-                    input,
-                  );
+            return switch (adapter) {
+              ImageAdapter image => await _image(context, image, input),
+              VideoAdapter video => await _submitVideo(
+                request,
+                route,
+                clientKey,
+                context,
+                video,
+                input,
+              ),
+            };
           } on MediaException catch (error) {
             throw MediaException(error.status, _redact(error.message, key));
           }
@@ -296,7 +317,7 @@ class MediaGateway {
 
   Future<Response> _image(
     MediaContext context,
-    MediaAdapter adapter,
+    ImageAdapter adapter,
     MediaInput input,
   ) async {
     final result = await adapter.generateImage(context, input);
@@ -397,7 +418,7 @@ class MediaGateway {
     MediaRoute route,
     String clientKey,
     MediaContext context,
-    MediaAdapter adapter,
+    VideoAdapter adapter,
     MediaInput input,
   ) async {
     await jobs.checkWritable();
@@ -443,7 +464,7 @@ class MediaGateway {
         );
       }
     }
-    final adapter = _adapters[job.adapter];
+    final adapter = _videoAdapters[job.adapter];
     if (adapter == null) {
       throw const MediaException(503, 'The video job adapter is unavailable.');
     }

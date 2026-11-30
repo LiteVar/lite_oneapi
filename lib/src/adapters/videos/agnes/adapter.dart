@@ -1,50 +1,19 @@
-import '../adapter.dart';
-import '../model.dart';
-import '../route.dart';
-import '../transport.dart';
+import '../../../media/model.dart';
+import '../../../media/transport.dart';
+import '../../media/adapter.dart';
 
-class AgnesMediaAdapter extends MediaAdapter {
-  const AgnesMediaAdapter();
+class AgnesVideoAdapter extends VideoAdapter {
+  const AgnesVideoAdapter();
 
   @override
-  Set<String> parameters(MediaKind kind) => switch (kind) {
-    MediaKind.images => {
-      'aspect_ratio',
-      'resolution',
-      'size',
-      'input_references',
-    },
-    MediaKind.videos => {
-      'aspect_ratio',
-      'resolution',
-      'duration',
-      'seed',
-      'frame_images',
-      'input_references',
-    },
+  Set<String> get parameters => {
+    'aspect_ratio',
+    'resolution',
+    'duration',
+    'seed',
+    'frame_images',
+    'input_references',
   };
-
-  @override
-  Future<MediaImages> generateImage(
-    MediaContext context,
-    MediaInput input,
-  ) async {
-    final references = input.urls('image_url');
-    final result = await context.post('/v1/images/generations', {
-      'model': context.model.upstreamModel,
-      'prompt': input.prompt,
-      'size': ?(input.size ?? input.resolution),
-      if (input.aspectRatio != null) 'ratio': input.aspectRatio,
-      if (references.isEmpty && input.responseFormat == 'b64_json')
-        'return_base64': true,
-      'extra_body': {
-        'response_format': input.responseFormat,
-        if (references.isNotEmpty)
-          'image': references.length == 1 ? references.first : references,
-      },
-    }, timeout: mediaImageTimeout);
-    return nativeImages(result);
-  }
 
   @override
   Future<MediaTask> submitVideo(MediaContext context, MediaInput input) async {

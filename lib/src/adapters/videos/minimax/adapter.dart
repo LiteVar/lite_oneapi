@@ -1,62 +1,18 @@
-import '../adapter.dart';
-import '../model.dart';
-import '../route.dart';
-import '../transport.dart';
+import '../../../media/model.dart';
+import '../../../media/transport.dart';
+import '../../media/adapter.dart';
 
-class MiniMaxMediaAdapter extends MediaAdapter {
-  const MiniMaxMediaAdapter();
+class MiniMaxVideoAdapter extends VideoAdapter {
+  const MiniMaxVideoAdapter();
 
   @override
-  Set<String> parameters(MediaKind kind) => switch (kind) {
-    MediaKind.images => {
-      'aspect_ratio',
-      'resolution',
-      'size',
-      'n',
-      'input_references',
-      'output_format',
-    },
-    MediaKind.videos => {
-      'aspect_ratio',
-      'resolution',
-      'duration',
-      'frame_images',
-      'input_references',
-    },
+  Set<String> get parameters => {
+    'aspect_ratio',
+    'resolution',
+    'duration',
+    'frame_images',
+    'input_references',
   };
-
-  @override
-  Future<MediaImages> generateImage(
-    MediaContext context,
-    MediaInput input,
-  ) async {
-    final edit = input.references.isNotEmpty;
-    final result = await context.post(
-      edit ? '/v1/images/edits' : '/v1/images/generations',
-      {
-        'model': context.model.upstreamModel,
-        'prompt': input.prompt,
-        'response_format': input.responseFormat,
-        'n': input.n,
-        'size': ?input.size,
-        'aspect_ratio': ?input.aspectRatio,
-        'area': ?input.resolution,
-        'output_format': ?input.outputFormat,
-        if (edit)
-          'images': [
-            for (final reference in input.references)
-              {'image_url': reference.url},
-          ],
-      },
-      timeout: const Duration(seconds: 610),
-    );
-    return nativeImages(
-      result,
-      defaultMediaType: imageMime(
-        nonEmptyString(result['output_format']) ?? input.outputFormat ?? 'jpeg',
-      ),
-    );
-  }
 
   @override
   Future<MediaTask> submitVideo(MediaContext context, MediaInput input) async {

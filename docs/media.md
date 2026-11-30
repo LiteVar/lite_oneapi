@@ -51,6 +51,10 @@ to `data[].b64_json`. Set `response_format: "url"` to use an upstream URL when
 available. Private workflow outputs and inline images are returned as Base64.
 Image tasks from asynchronous upstreams are polled within the image request.
 
+Provider adapters live in [adapters/images](../lib/src/adapters/images) and
+[adapters/videos](../lib/src/adapters/videos). Both protocols use the common
+provider clients in [adapters/media](../lib/src/adapters/media).
+
 ## Configure local providers
 
 The gateway calls the inference service at the configured `baseUrl`. Start the

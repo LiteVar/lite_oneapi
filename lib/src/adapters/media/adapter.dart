@@ -1,33 +1,27 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'model.dart';
-import 'route.dart';
-import 'transport.dart';
+import '../../media/model.dart';
+import '../../media/transport.dart';
 
-abstract class MediaAdapter {
+sealed class MediaAdapter {
   const MediaAdapter();
 
   bool get requiresKey => true;
-  Set<String>? parameters(MediaKind kind);
+  Set<String> get parameters;
+}
 
-  Future<MediaImages> generateImage(MediaContext context, MediaInput input) =>
-      throw const MediaException(
-        400,
-        'This upstream does not generate images.',
-      );
+abstract class ImageAdapter extends MediaAdapter {
+  const ImageAdapter();
 
-  Future<MediaTask> submitVideo(MediaContext context, MediaInput input) =>
-      throw const MediaException(
-        400,
-        'This upstream does not generate videos.',
-      );
+  Future<MediaImages> generateImage(MediaContext context, MediaInput input);
+}
 
-  Future<MediaTask> queryVideo(MediaContext context, String id) =>
-      throw const MediaException(
-        400,
-        'This upstream does not generate videos.',
-      );
+abstract class VideoAdapter extends MediaAdapter {
+  const VideoAdapter();
+
+  Future<MediaTask> submitVideo(MediaContext context, MediaInput input);
+  Future<MediaTask> queryVideo(MediaContext context, String id);
 }
 
 String mediaId(Object? value) {

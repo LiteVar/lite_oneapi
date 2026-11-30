@@ -1,21 +1,18 @@
 import 'dart:async';
 import 'dart:convert';
 
-import '../adapter.dart';
-import '../model.dart';
-import '../route.dart';
-import '../transport.dart';
+import '../../../media/model.dart';
+import '../../../media/transport.dart';
+import '../../media/adapter.dart';
 
-class BonsaiImageAdapter extends MediaAdapter {
+class BonsaiImageAdapter extends ImageAdapter {
   const BonsaiImageAdapter();
 
   @override
   bool get requiresKey => false;
 
   @override
-  Set<String>? parameters(MediaKind kind) => kind == MediaKind.images
-      ? {'aspect_ratio', 'resolution', 'size', 'seed'}
-      : null;
+  Set<String> get parameters => {'aspect_ratio', 'resolution', 'size', 'seed'};
 
   @override
   Future<MediaImages> generateImage(
