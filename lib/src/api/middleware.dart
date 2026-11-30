@@ -4,11 +4,17 @@ import 'package:logging/logging.dart';
 import 'package:shelf/shelf.dart';
 import '../config.dart';
 import '../define.dart';
+import '../media/route.dart';
+import '../music/route.dart';
 import '../utils/logger.dart';
 
 Middleware checkAuthorization() {
   return (Handler innerHandler) {
     return (Request request) async {
+      if (MediaRoute.fromRequest(request) != null ||
+          MusicRoute.fromRequest(request) != null) {
+        return innerHandler(request);
+      }
       if ((config.mode != null && config.mode!.transparent == true) ||
           env == null) {
         return innerHandler(request);
@@ -66,6 +72,12 @@ Middleware logRequest() {
   return (Handler innerHandler) {
     return (Request request) async {
       String method = request.method;
+      if (MediaRoute.fromRequest(request) != null ||
+          MusicRoute.fromRequest(request) != null) {
+        logger.log(LogModule.api, "logRequest",
+            detail: "[$method] ${request.requestedUri.path}", level: Level.FINE);
+        return innerHandler(request);
+      }
       String uri = request.requestedUri.toString();
       String body = await request.readAsString();
       logger.log(LogModule.api, "logRequest",

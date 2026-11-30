@@ -6,4 +6,8 @@ log/
 pubspec.lock
 lite_oneapi.iml
 bin/env.json
+bin/media.json
+bin/media-jobs/
+bin/music.json
+bin/music-jobs/
 Dockerfile

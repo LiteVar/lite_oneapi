@@ -15,6 +15,12 @@
         "apiKey": "sk-bbb"
       }
     ],
+    "doubao": [
+      {
+        "type": "bearer",
+        "apiKey": "your-ark-api-key"
+      }
+    ],
     "qwen": [
       {
         "type": "bearer",
@@ -25,6 +31,42 @@
       {
         "type": "bearer",
         "apiKey": "sk-ddd"
+      }
+    ],
+    "elevenlabs": [
+      {
+        "type": "bearer",
+        "apiKey": "your-elevenlabs-api-key"
+      }
+    ],
+    "mureka": [
+      {
+        "type": "bearer",
+        "apiKey": "your-mureka-api-key"
+      }
+    ],
+    "lyria": [
+      {
+        "type": "bearer",
+        "apiKey": "your-gemini-api-key"
+      }
+    ],
+    "agnes": [
+      {
+        "type": "bearer",
+        "apiKey": "your-agnes-api-key"
+      }
+    ],
+    "kling": [
+      {
+        "type": "bearer",
+        "apiKey": "your-kling-api-key"
+      }
+    ],
+    "vidu": [
+      {
+        "type": "bearer",
+        "apiKey": "your-vidu-api-key"
       }
     ],
     "glm": [
