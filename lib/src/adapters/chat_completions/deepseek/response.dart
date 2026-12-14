@@ -5,7 +5,6 @@ import 'dart:typed_data';
 import 'package:logging/logging.dart';
 import 'package:shelf/shelf.dart';
 
-import '../../../utils/logger.dart';
 import '../../streaming_response_normalizer.dart';
 import 'dsml.dart';
 
@@ -15,6 +14,8 @@ class DeepSeekChatResponse {
   static const _maxBufferedUnits = 1024 * 1024;
   static const _maxChoices = 128;
   static final _random = Random.secure();
+  // Use the host logging hierarchy without initializing the standalone server.
+  static final _logger = Logger('lite_oneapi.deepseek');
 
   final Set<String> _toolNames;
   final _choices = <int, _ChoiceContent>{};
@@ -395,12 +396,9 @@ class DeepSeekChatResponse {
           },
         )
         .toSet();
-    logger.log(
-      LogModule.adapter,
-      'DeepSeek response format',
-      detail:
-          'category=${_failure!.reason}, choices=${_choices.length}, finish=${ends.join(",")}',
-      level: Level.WARNING,
+    _logger.warning(
+      '[ADAPTER] DeepSeek response format - category=${_failure!.reason}, '
+      'choices=${_choices.length}, finish=${ends.join(",")}',
     );
   }
 

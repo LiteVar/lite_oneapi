@@ -1,3 +1,7 @@
+## 0.4.2
+
+- Preserve DeepSeek DSML format errors in embedded apps without `bin/config.json` by sending diagnostics through the host application's Dart logger.
+
 ## 0.4.1
 
 - Convert complete DeepSeek DSML calls for declared functions into standard OpenAI tool calls in streaming and JSON Chat Completions responses.

@@ -16,7 +16,7 @@ or:
 
 ```yaml
 dependencies:
-  lite_oneapi: ^0.4.1
+  lite_oneapi: ^0.4.2
 ```
 
 ## Usage
