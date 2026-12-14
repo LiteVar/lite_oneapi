@@ -21,6 +21,15 @@ const _close = '</${_tag}tool_calls>';
 const _invoke = '<${_tag}invoke name="$_tool">';
 const _endInvoke = '</${_tag}invoke>';
 const _emptyCall = '$_open$_invoke$_endInvoke$_close';
+const _doubleTag = '｜｜DSML｜｜';
+const _doubleOpen = '<${_doubleTag}tool_calls>';
+const _doubleClose = '</${_doubleTag}tool_calls>';
+const _doubleInvoke = '<${_doubleTag}invoke name="save">';
+const _doubleEndInvoke = '</${_doubleTag}invoke>';
+const _legacyCall =
+    '$_doubleOpen$_doubleInvoke'
+    '<${_doubleTag}invoke name="value" string="fixture" />'
+    '$_doubleEndInvoke$_doubleClose';
 const _usage = {
   'prompt_tokens': 4,
   'completion_tokens': 10,
@@ -34,6 +43,114 @@ const _header = {
 };
 
 void main() {
+  final html =
+      '<!doctype html>\n<main>\n'
+      '${'<article title="引号">中文 🧪 path\\to\\file &amp;</article>\n' * 192}'
+      '</main>\n';
+  for (final (label, value) in [
+    ('4,097-unit tag', 'a' * 4056),
+    ('HTML document', html),
+  ]) {
+    final escaped = value.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
+    for (final (format, tag, parameter) in [
+      (
+        'legacy double-bar',
+        _doubleTag,
+        '<${_doubleTag}invoke name="value" string="$escaped" />',
+      ),
+      (
+        'paired double-bar',
+        _doubleTag,
+        '<${_doubleTag}parameter name="value" string="true">$value</${_doubleTag}parameter>',
+      ),
+      ('paired single-bar', _tag, _param('value', value, string: true)),
+    ]) {
+      final content =
+          '<${tag}tool_calls><${tag}invoke name="save">$parameter'
+          '</${tag}invoke></${tag}tool_calls>';
+      test('$format preserves $label in JSON', () async {
+        final response = await _json({'content': 'Before $content after'});
+        final body = jsonDecode(await response.readAsString(utf8));
+        expect(response.statusCode, 200);
+        final choice = body['choices'].single;
+        final message = choice['message'];
+        expect(choice['finish_reason'], 'tool_calls');
+        expect(message['content'], 'Before  after');
+        final function = message['tool_calls'].single['function'];
+        expect(function['name'], 'save');
+        expect(jsonDecode(function['arguments']), {'value': value});
+      });
+
+      test('$format preserves $label across SSE chunks', () async {
+        // Split the first marker and, for legacy HTML, an escaped quote.
+        final escape = content.indexOf(r'\"');
+        final offset = escape < 0 ? 6 : escape + 1;
+        final response = await _stream([
+          _chunk({'content': 'Before ${content.substring(0, 6)}'}),
+          if (offset > 6) _chunk({'content': content.substring(6, offset)}),
+          for (var i = offset; i < content.length; i += 257)
+            _chunk({
+              'content': content.substring(
+                i,
+                (i + 257).clamp(0, content.length),
+              ),
+            }),
+          _chunk({'content': ' after'}, finish: 'stop'),
+        ], transportFrameSize: 31);
+        final choices = (await _standardClient(
+          response,
+        ).toList()).expand((chunk) => chunk.choices);
+        final call = choices
+            .expand((choice) => choice.delta.toolCalls ?? [])
+            .single;
+        expect(call.function.name, 'save');
+        expect(jsonDecode(call.function.arguments), {'value': value});
+        expect(choices.map((choice) => choice.finishReason).nonNulls, [
+          'tool_calls',
+        ]);
+        expect(
+          choices
+              .expand((choice) => choice.delta.content ?? [])
+              .map((part) => part!.text)
+              .join(),
+          'Before  after',
+        );
+      });
+    }
+  }
+
+  test(
+    'legacy double-bar DSML streams one call across every tag split',
+    () async {
+      final response = await _stream([
+        _chunk({'content': 'Before ', 'reasoning_content': '思考'}),
+        for (final char in _legacyCall.split('')) _chunk({'content': char}),
+        _chunk({'content': 'after'}, finish: 'stop'),
+      ]);
+      final choices = (await _standardClient(
+        response,
+      ).toList()).expand((chunk) => chunk.choices);
+      final call = choices
+          .expand((choice) => choice.delta.toolCalls ?? [])
+          .single;
+      expect(call.function.name, 'save');
+      expect(jsonDecode(call.function.arguments), {'value': 'fixture'});
+      expect(choices.map((choice) => choice.finishReason).nonNulls, [
+        'tool_calls',
+      ]);
+      expect(choices.map((choice) => choice.delta.reasoningContent).nonNulls, [
+        '思考',
+      ]);
+      expect(
+        choices
+            .expand((choice) => choice.delta.content ?? [])
+            .map((part) => part!.text)
+            .join(),
+        'Before after',
+      );
+    },
+  );
+
   test('standard client reads each DSML invoke once, across text and byte splits', () async {
     const literal = '  新加坡 &amp; </${_tag}tool_calls>\n';
     final content =
@@ -174,6 +291,34 @@ void main() {
       '$_emptyCall$_open$_invoke',
       'truncated',
     ),
+    ('empty double wrapper', '$_doubleOpen$_doubleClose', 'empty_block'),
+    ('truncated double marker', '<｜｜DSML｜', 'truncated'),
+    ('truncated bare double marker', '｜｜DSM', 'truncated'),
+    (
+      'unknown double-bar tool',
+      '$_doubleOpen<${_doubleTag}invoke name="undeclared">'
+          '$_doubleEndInvoke$_doubleClose',
+      'unknown_tool',
+    ),
+    (
+      'single-bar parameter inside a double-bar invoke',
+      '$_doubleOpen$_doubleInvoke${_param('value', 'fixture', string: true)}'
+          '$_doubleEndInvoke$_doubleClose',
+      'invalid_parameter',
+    ),
+    (
+      'duplicate legacy parameter',
+      '$_doubleOpen$_doubleInvoke'
+          '<${_doubleTag}invoke name="value" string="first" />'
+          '<${_doubleTag}invoke name="value" string="second" />'
+          '$_doubleEndInvoke$_doubleClose',
+      'invalid_parameter',
+    ),
+    (
+      'valid legacy call followed by a truncated double wrapper',
+      '$_legacyCall$_doubleOpen$_doubleInvoke',
+      'truncated',
+    ),
   ]) {
     test('$label emits a redacted error and zero SDK tool calls', () async {
       final response = await _stream([
@@ -185,6 +330,93 @@ void main() {
       await _expectStreamError(response, reason);
     });
   }
+
+  test(
+    'legacy double-bar call and native duplicate emit zero tool calls',
+    () async {
+      final value = 'x' * 8704;
+      final response = await _stream([
+        _chunk({'content': _legacyCall.replaceFirst('fixture', value)}),
+        _chunk({
+          'tool_calls': [
+            {
+              ..._native(),
+              'function': {
+                'name': 'save',
+                'arguments': jsonEncode({'value': value}),
+              },
+            },
+          ],
+        }),
+        _chunk({}, finish: 'stop'),
+        {..._header, 'choices': [], 'usage': _usage},
+      ]);
+      await _expectStreamError(response, 'mixed_tool_calls');
+    },
+  );
+
+  final longLegacyStart =
+      '$_legacyCall$_doubleOpen$_doubleInvoke'
+      '<${_doubleTag}invoke string="${'x' * 8704}';
+  for (final (label, content, reason) in [
+    ('unfinished legacy value', '$longLegacyStart${r'\'}', 'truncated'),
+    (
+      'legacy parameter missing its self-closing slash',
+      '$longLegacyStart" name="value">$_doubleEndInvoke$_doubleClose',
+      'invalid_parameter',
+    ),
+    (
+      'oversized legacy name after the value',
+      '$longLegacyStart" name="${'x' * 4096}" />$_doubleEndInvoke$_doubleClose',
+      'buffer_limit',
+    ),
+    (
+      'oversized ordinary parameter header',
+      '$_legacyCall$_doubleOpen$_doubleInvoke'
+          '<${_doubleTag}parameter name="${'x' * 4096}" string="true">'
+          'fixture</${_doubleTag}parameter>$_doubleEndInvoke$_doubleClose',
+      'buffer_limit',
+    ),
+  ]) {
+    test('$label blocks staged calls in JSON and SSE', () async {
+      final json = await _json({'content': 'Before $content'});
+      final body = jsonDecode(await json.readAsString(utf8));
+      expect(json.statusCode, 502);
+      expect(body['error']['type'], 'upstream_format_error');
+      expect(body['error']['message'], endsWith(reason));
+      final message = body['choices'].single['message'];
+      expect(message['tool_calls'], isNull);
+      expect(message['content'], 'Before ');
+
+      final stream = await _stream([
+        _chunk({'content': 'Before '}),
+        for (var i = 0; i < content.length; i += 257)
+          _chunk({
+            'content': content.substring(i, (i + 257).clamp(0, content.length)),
+          }),
+        _chunk({}, finish: 'stop'),
+        {..._header, 'choices': [], 'usage': _usage},
+      ], transportFrameSize: 257);
+      await _expectStreamError(stream, reason);
+    });
+  }
+
+  test(
+    'unterminated legacy string consumes the cumulative buffer budget',
+    () async {
+      final response = await _stream([
+        _chunk({
+          'content':
+              '$_legacyCall$_doubleOpen$_doubleInvoke'
+              '<${_doubleTag}invoke name="value" string="',
+        }),
+        for (var i = 0; i < 17; i++) _chunk({'content': 'x' * 65536}),
+        _chunk({}, finish: 'stop'),
+        {..._header, 'choices': [], 'usage': _usage},
+      ], transportFrameSize: 4096);
+      await _expectStreamError(response, 'buffer_limit');
+    },
+  );
 
   for (final nativeFirst in [true, false]) {
     test(
@@ -359,6 +591,34 @@ void main() {
   );
 
   group('non-streaming', () {
+    test(
+      'converts a legacy double-bar call and preserves literal values',
+      () async {
+        const literal = '  中文 "quoted" \\ &amp; <${_doubleTag}tool_calls>  ';
+        const quoted = r'  中文 \"quoted\" \\ &amp; <｜｜DSML｜｜tool_calls>  ';
+        const paired = '  </${_tag}parameter> \n';
+        const content =
+            'Before $_doubleOpen$_doubleInvoke'
+            '<${_doubleTag}invoke string="$quoted" name="value" />'
+            '<${_doubleTag}parameter name="other" string="true">'
+            '$paired</${_doubleTag}parameter>'
+            '$_doubleEndInvoke$_doubleClose after';
+        final response = await _json({'content': content});
+        final body = jsonDecode(await response.readAsString(utf8));
+        final choice = body['choices'].single;
+        final message = choice['message'];
+        final function = message['tool_calls'].single['function'];
+        expect(response.statusCode, 200);
+        expect(choice['finish_reason'], 'tool_calls');
+        expect(message['content'], 'Before  after');
+        expect(function['name'], 'save');
+        expect(jsonDecode(function['arguments']), {
+          'value': literal,
+          'other': paired,
+        });
+      },
+    );
+
     test('standard client reads converted calls and preserves content and reasoning', () async {
       final content =
           '<${_tag}function_calls>$_invoke${_param('city', '新加坡', string: true)}'
@@ -403,7 +663,9 @@ void main() {
 
     for (final (message, finish, reason) in [
       ({'content': '$_open$_close'}, 'stop', 'empty_block'),
+      ({'content': '$_doubleOpen$_doubleClose'}, 'stop', 'empty_block'),
       ({'content': '$_open$_invoke'}, 'length', 'truncated'),
+      ({'content': _legacyCall}, 'length', 'truncated'),
       (
         {
           'content': _emptyCall,
@@ -423,6 +685,7 @@ void main() {
           expect(body['error']['message'], endsWith(reason));
           expect(body['choices'].single['finish_reason'], finish);
           expect(body['choices'].single['message']['tool_calls'], isNull);
+          expect(body['choices'].single['message']['content'], isNull);
           expect(body['usage'], _usage);
         },
       );
@@ -438,6 +701,20 @@ const _tools = [
   {
     'type': 'function',
     'function': {'name': _otherTool},
+  },
+  {
+    'type': 'function',
+    'function': {
+      'name': 'save',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'value': {'type': 'string'},
+          'other': {'type': 'string'},
+        },
+        'required': ['value'],
+      },
+    },
   },
 ];
 
@@ -561,8 +838,10 @@ Future<void> _expectStreamError(
 }) async {
   final wire = await response.readAsString(utf8);
   expect(wire, isNot(contains(_tag)));
+  expect(wire, isNot(contains('<｜')));
   expect(wire, isNot(contains('synthetic-private-value')));
   expect(wire, isNot(contains('"tool_calls"')));
+  expect(wire, contains('"type":"upstream_format_error"'));
   expect(wire, contains('"code":"deepseek_dsml_format_error"'));
   if (done) expect(wire, endsWith('data: [DONE]\n\n'));
 

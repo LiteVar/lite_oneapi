@@ -28,20 +28,41 @@ enum DsmlFailure {
 class DsmlContent {
   DsmlContent(this.toolNames, this.reserve, this.onCall);
 
-  static const _token = '｜DSML｜';
-  static const _markerPrefixes = ['<$_token', '</$_token', _token];
-  static const _wrappers = [
-    '<${_token}tool_calls>',
-    '<${_token}function_calls>',
+  static const _singleToken = '｜DSML｜';
+  static const _doubleToken = '｜｜DSML｜｜';
+  static const _tokens = [_singleToken, _doubleToken];
+  static final _markerPrefixes = [
+    for (final token in _tokens) ...['<$token', '</$token', token],
   ];
-  static final _marker = RegExp(r'(?:</?)?｜DSML｜');
+  static final _wrappers = {
+    for (final token in _tokens)
+      for (final name in const ['tool_calls', 'function_calls'])
+        '<$token$name>': token,
+  };
+  // A double marker may still be waiting for its last bar. Start scanning
+  // at its first bar and validate the complete tag against the wrappers.
+  static final _marker = RegExp(r'(?:</?)?｜{1,2}DSML｜{1,2}');
   static final _tag = RegExp(r'^<(?:[^<">]|"[^"]*")*>');
-  static final _invoke = RegExp(r'^<｜DSML｜invoke\s+name="([^"]+)">$');
+  static final _invoke = RegExp(r'^invoke\s+name="([^"]+)">$');
   static final _parameter = RegExp(
-    r'^<｜DSML｜parameter\s+name="([^"]*)"\s+string="(true|false)">$',
+    r'^parameter\s+name="([^"]*)"\s+string="(true|false)">$',
   );
-  static const _endInvoke = '</${_token}invoke>';
-  static const _endParameter = '</${_token}parameter>';
+  static const _legacyQuotedBody = r'(?:\\[\s\S]|[^"\\])*';
+  static final _legacyStringStart = RegExp(
+    '^<${_doubleToken}invoke'
+    r'\s+(?:name\s*=\s*'
+    '"$_legacyQuotedBody"'
+    r'\s+)?string\s*=\s*"',
+  );
+  static final _legacyTag = RegExp('^<(?:[^<">]|"$_legacyQuotedBody")*>');
+  static final _legacyParameter = RegExp(
+    r'^invoke\s+(name|string)\s*=\s*'
+    '"($_legacyQuotedBody)"'
+    r'\s+(name|string)\s*=\s*'
+    '"($_legacyQuotedBody)"'
+    r'\s*/\s*>$',
+  );
+  static final _legacyEscape = RegExp(r'\\(["\\])');
   static const _maxTagLength = 4096;
 
   final Set<String> toolNames;
@@ -56,10 +77,14 @@ class DsmlContent {
 
   String _pending = '';
   String? _endWrapper;
+  late String _token;
   int _callsInBlock = 0;
   Map<String, dynamic>? _arguments;
   Match? _parameterTag;
   StringBuffer _value = StringBuffer();
+  String? _legacyPrefix;
+  bool _legacyEscaped = false;
+  String? _legacyString;
 
   String add(String content) {
     if (_fatalFailure != null) return '';
@@ -77,15 +102,16 @@ class DsmlContent {
         visible.write(rest.substring(0, marker.start));
         rest = rest.substring(marker.start);
         sawDsml = true;
-        final wrapper = _wrappers.where(rest.startsWith).firstOrNull;
+        final wrapper = _wrappers.keys.where(rest.startsWith).firstOrNull;
         if (wrapper == null) {
-          if (_wrappers.any((String tag) => tag.startsWith(rest))) {
+          if (_wrappers.keys.any((String tag) => tag.startsWith(rest))) {
             _pending = rest;
           } else {
             _fatalFailure = DsmlFailure.unexpectedTag;
           }
           break;
         }
+        _token = _wrappers[wrapper]!;
         _endWrapper = '</${wrapper.substring(1)}';
         _callsInBlock = 0;
         rest = rest.substring(wrapper.length);
@@ -93,10 +119,11 @@ class DsmlContent {
       }
 
       if (_parameterTag != null) {
-        final end = rest.indexOf(_endParameter);
+        final endParameter = '</${_token}parameter>';
+        final end = rest.indexOf(endParameter);
         if (end < 0) {
           final part = StringBuffer();
-          _holdSuffix(rest, const [_endParameter], part);
+          _holdSuffix(rest, [endParameter], part);
           if (reserve(part.length)) {
             _value.write(part);
           } else {
@@ -110,18 +137,47 @@ class DsmlContent {
         } else {
           _fatalFailure = DsmlFailure.bufferLimit;
         }
-        rest = rest.substring(end + _endParameter.length);
+        rest = rest.substring(end + endParameter.length);
         continue;
+      }
+
+      if (_legacyPrefix case final prefix?) {
+        final quote = _legacyClosingQuote(rest);
+        final length = quote ?? rest.length;
+        if (!reserve(length)) {
+          _fatalFailure = DsmlFailure.bufferLimit;
+          break;
+        }
+        _value.write(quote == null ? rest : rest.substring(0, quote));
+        if (quote == null) break;
+
+        // Validate the complete tag with an empty string attribute. The
+        // original value has already been charged to the parameter budget.
+        _legacyString = _value.toString();
+        _value = StringBuffer();
+        _legacyPrefix = null;
+        rest = '$prefix${rest.substring(quote)}';
       }
 
       rest = rest.trimLeft();
       if (rest.isEmpty) break;
-      final tag = _tag
-          .matchAsPrefix(
-            rest.length > _maxTagLength
-                ? rest.substring(0, _maxTagLength)
-                : rest,
-          )
+      final tagInput = rest.length > _maxTagLength
+          ? rest.substring(0, _maxTagLength)
+          : rest;
+      final legacyTag =
+          _token == _doubleToken &&
+          _arguments != null &&
+          rest.startsWith('<${_doubleToken}invoke');
+      if (legacyTag && _legacyString == null) {
+        final prefix = _legacyStringStart.matchAsPrefix(tagInput)?.group(0);
+        if (prefix != null) {
+          _legacyPrefix = prefix;
+          rest = rest.substring(prefix.length);
+          continue;
+        }
+      }
+      final tag = (legacyTag ? _legacyTag : _tag)
+          .matchAsPrefix(tagInput)
           ?.group(0);
       if (tag == null) {
         if (rest.length > _maxTagLength) {
@@ -146,7 +202,8 @@ class DsmlContent {
       if (_endWrapper != null ||
           _pending.startsWith('<｜') ||
           _pending.startsWith('</｜') ||
-          _pending.startsWith('｜D')) {
+          _pending.startsWith('｜D') ||
+          _pending.startsWith('｜｜D')) {
         sawDsml = true;
         _fatalFailure = DsmlFailure.truncated;
       } else {
@@ -160,13 +217,26 @@ class DsmlContent {
   }
 
   void _acceptTag(String tag) {
-    if (_arguments == null) {
-      if (tag == _endWrapper) {
-        _endWrapper = null;
-        if (_callsInBlock == 0) _emptyBlock = true;
-        return;
+    final arguments = _arguments;
+    if (arguments == null && tag == _endWrapper) {
+      _endWrapper = null;
+      if (_callsInBlock == 0) _emptyBlock = true;
+      return;
+    }
+    if (arguments != null && tag == '</${_token}invoke>') {
+      if (onCall(_name, jsonEncode(arguments))) {
+        _callsInBlock++;
+        _arguments = null;
+      } else {
+        _fatalFailure = DsmlFailure.bufferLimit;
       }
-      final name = _invoke.matchAsPrefix(tag)?.group(1);
+      return;
+    }
+
+    final prefix = '<$_token';
+    final body = tag.startsWith(prefix) ? tag.substring(prefix.length) : '';
+    if (arguments == null) {
+      final name = _invoke.matchAsPrefix(body)?.group(1);
       if (name == null) {
         _fatalFailure = DsmlFailure.unexpectedTag;
       } else if (!toolNames.contains(name)) {
@@ -178,23 +248,57 @@ class DsmlContent {
       return;
     }
 
-    if (tag == _endInvoke) {
-      if (onCall(_name, jsonEncode(_arguments))) {
-        _callsInBlock++;
-        _arguments = null;
-      } else {
-        _fatalFailure = DsmlFailure.bufferLimit;
-      }
-    } else {
-      _parameterTag = _parameter.matchAsPrefix(tag);
-      if (_parameterTag == null ||
-          _arguments!.containsKey(_parameterTag!.group(1))) {
-        _fatalFailure = DsmlFailure.invalidParameter;
-      } else if (!reserve(tag.length)) {
-        _fatalFailure = DsmlFailure.bufferLimit;
-      }
+    if (_legacyString case final value?) {
+      _legacyString = null;
+      _completeLegacyParameter(body, tag.length, value, arguments);
+      return;
+    }
+
+    _parameterTag = _parameter.matchAsPrefix(body);
+    if (_parameterTag == null || arguments.containsKey(_parameterTag![1])) {
+      _fatalFailure = DsmlFailure.invalidParameter;
+    } else if (!reserve(tag.length)) {
+      _fatalFailure = DsmlFailure.bufferLimit;
     }
   }
+
+  int? _legacyClosingQuote(String text) {
+    for (var index = 0; index < text.length; index++) {
+      final unit = text.codeUnitAt(index);
+      if (_legacyEscaped) {
+        _legacyEscaped = false;
+      } else if (unit == 0x5c) {
+        _legacyEscaped = true;
+      } else if (unit == 0x22) {
+        return index;
+      }
+    }
+    return null;
+  }
+
+  void _completeLegacyParameter(
+    String body,
+    int tagLength,
+    String value,
+    Map<String, dynamic> arguments,
+  ) {
+    final legacy = _legacyParameter.matchAsPrefix(body);
+    if (legacy == null || legacy[1] == legacy[3]) {
+      _fatalFailure = DsmlFailure.invalidParameter;
+      return;
+    }
+    final name = _decodeLegacyAttribute(legacy[legacy[1] == 'name' ? 2 : 4]!);
+    if (name.isEmpty || arguments.containsKey(name)) {
+      _fatalFailure = DsmlFailure.invalidParameter;
+    } else if (reserve(tagLength)) {
+      arguments[name] = _decodeLegacyAttribute(value);
+    } else {
+      _fatalFailure = DsmlFailure.bufferLimit;
+    }
+  }
+
+  static String _decodeLegacyAttribute(String value) =>
+      value.replaceAllMapped(_legacyEscape, (match) => match[1]!);
 
   late String _name;
 
@@ -226,6 +330,9 @@ class DsmlContent {
     _arguments = null;
     _parameterTag = null;
     _value = StringBuffer();
+    _legacyPrefix = null;
+    _legacyEscaped = false;
+    _legacyString = null;
   }
 
   void _holdSuffix(String text, List<String> markers, StringSink output) {

@@ -1,3 +1,8 @@
+## 0.4.3
+
+- Restore double-bar DeepSeek DSML tool calls and legacy self-closing string parameters. Keep partial markers out of assistant content when they span SSE events.
+- Count legacy self-closing string values against the parameter buffer budget while retaining the tag length limit for markup.
+
 ## 0.4.2
 
 - Preserve DeepSeek DSML format errors in embedded apps without `bin/config.json` by sending diagnostics through the host application's Dart logger.
