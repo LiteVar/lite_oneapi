@@ -26,7 +26,10 @@ class DeepSeekAdapter extends OpenAIAdapter {
     final normalizer = DeepSeekChatResponse(names);
     return meta.isStream
         ? normalized.change(
-            body: normalizer.normalizeStream(normalized.read()),
+            body: normalizer.normalizeStream(
+              normalized.read(),
+              progress: response.context['lite_oneapi.stagedProgress'],
+            ),
             headers: {'content-length': null},
           )
         : normalizer.normalizeJson(normalized);

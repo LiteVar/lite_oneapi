@@ -1,3 +1,8 @@
+## 0.4.4
+
+- Assemble streamed DeepSeek tool calls within a shared buffer limit. Validate the entire batch before forwarding it so malformed or truncated calls never reach the client.
+- Let embedded apps opt in to SSE progress comments while DeepSeek buffers native and DSML tool arguments.
+
 ## 0.4.3
 
 - Restore double-bar DeepSeek DSML tool calls and legacy self-closing string parameters. Keep partial markers out of assistant content when they span SSE events.

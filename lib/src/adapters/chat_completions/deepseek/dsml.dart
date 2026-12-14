@@ -69,6 +69,15 @@ class DsmlContent {
   final bool Function(int) reserve;
   final bool Function(String, String) onCall;
   bool sawDsml = false;
+
+  // Count only admitted value fragments, never markup, reserved capacity,
+  // pending closing-tag prefixes or the serialized copy of a completed call.
+  int parameterUnits = 0;
+  void _appendValue(String fragment) {
+    _value.write(fragment);
+    if (fragment.trim().isNotEmpty) parameterUnits += fragment.length;
+  }
+
   DsmlFailure? _fatalFailure;
   bool _emptyBlock = false;
 
@@ -125,14 +134,14 @@ class DsmlContent {
           final part = StringBuffer();
           _holdSuffix(rest, [endParameter], part);
           if (reserve(part.length)) {
-            _value.write(part);
+            _appendValue(part.toString());
           } else {
             _fatalFailure = DsmlFailure.bufferLimit;
           }
           break;
         }
         if (reserve(end)) {
-          _value.write(rest.substring(0, end));
+          _appendValue(rest.substring(0, end));
           _completeParameter();
         } else {
           _fatalFailure = DsmlFailure.bufferLimit;
@@ -148,7 +157,7 @@ class DsmlContent {
           _fatalFailure = DsmlFailure.bufferLimit;
           break;
         }
-        _value.write(quote == null ? rest : rest.substring(0, quote));
+        _appendValue(quote == null ? rest : rest.substring(0, quote));
         if (quote == null) break;
 
         // Validate the complete tag with an empty string attribute. The

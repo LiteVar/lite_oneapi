@@ -8,6 +8,8 @@ import 'package:shelf/shelf.dart';
 import '../../streaming_response_normalizer.dart';
 import 'dsml.dart';
 
+part 'native_calls.dart';
+
 class DeepSeekChatResponse {
   DeepSeekChatResponse(this._toolNames);
 
@@ -113,15 +115,42 @@ class DeepSeekChatResponse {
 
   // The shared OpenAI handler has already framed the stream, normalized native
   // deltas, and decoded transport-level fragmentation.
-  Stream<List<int>> normalizeStream(Stream<List<int>> frames) async* {
-    final nativeFrames = <Map<String, dynamic>>[];
+  // Only the embedding host can opt in via Shelf context. No provider header,
+  // JSON field or request-body option can select the per-request nonce.
+  Stream<List<int>> normalizeStream(
+    Stream<List<int>> frames, {
+    Object? progress,
+  }) async* {
+    final tracker = _StagedProgress.fromContext(progress);
+    try {
+      yield* _normalize(frames, tracker);
+    } finally {
+      tracker?.finish(
+        _bufferedUnits,
+        _choices.values.fold<int>(
+          0,
+          (total, state) => total + (state.native?.count ?? 0),
+        ),
+      );
+    }
+  }
+
+  Stream<List<int>> _normalize(
+    Stream<List<int>> frames,
+    _StagedProgress? tracker,
+  ) async* {
+    bool? legacyNative;
     final terminalFrames = <Map<String, dynamic>>[];
+    int pendingUsageUnits = 0;
     Map<String, dynamic> header = {};
     List<int>? done;
     bool upstreamError = false;
 
     await for (final frame in frames) {
-      final data = StreamingResponseNormalizer.sseFrameData(utf8.decode(frame));
+      final raw = utf8.decode(frame);
+      final data = StreamingResponseNormalizer.sseFrameData(raw);
+      // Do not relay provider comments in our reserved namespace.
+      if (data == null && raw.contains(_StagedProgress.prefix)) continue;
       if (data == '[DONE]') {
         done = frame;
         break;
@@ -143,7 +172,9 @@ class DeepSeekChatResponse {
       if (decoded['error'] != null) {
         // The upstream error terminates the completion and aborts staged calls.
         upstreamError = true;
-        nativeFrames.clear();
+        for (final state in _choices.values) {
+          state.native = null;
+        }
         for (final chunk in terminalFrames) {
           final safeTerminal = _withoutToolFinish(chunk);
           if (safeTerminal != null) yield _event(safeTerminal);
@@ -156,16 +187,25 @@ class DeepSeekChatResponse {
         continue;
       }
 
+      final receivedMs = tracker?.elapsedMs;
+      int staged = 0;
+      int? fragment;
       final live = <dynamic>[];
       final finishing = <Map<String, dynamic>>[];
-      final native = <Map<String, dynamic>>[];
+
       if (choices.isNotEmpty) header = _chunkHeader(decoded);
 
       for (final choice in choices) {
         if (choice is! Map<String, dynamic> ||
             choice['index'] is! int ||
             choice['delta'] is! Map<String, dynamic>) {
-          live.add(choice);
+          if (choice is Map &&
+              choice['delta'] is Map &&
+              _checkNative(choice['delta'])) {
+            _failure ??= DsmlFailure.invalidParameter;
+          } else {
+            live.add(choice);
+          }
           continue;
         }
 
@@ -174,9 +214,26 @@ class DeepSeekChatResponse {
         final reason = choice['finish_reason'];
         final state = _choice(index);
         final content = delta['content'];
+        final ended = state.finishReason != null;
+        final previous = state.parser.parameterUnits;
         String visible = content is String ? state.parser.add(content) : '';
+        // Chat consumers use choice zero. Other choices cannot extend its lease.
+        if (tracker != null && index == 0 && state.finishReason == null) {
+          final added = state.parser.parameterUnits - previous;
+          if (added > 0) {
+            staged += added;
+            fragment = content.hashCode;
+          }
+          if ([
+            content,
+            delta['reasoning_content'],
+            delta['reasoning_tokens'],
+          ].any((v) => v is String && v.trim().isNotEmpty)) {
+            tracker.lastUpstreamMs = receivedMs;
+          }
+        }
         if (reason != null) visible += state.parser.finish();
-        if (state.finishReason != null && state.parser.sawDsml) {
+        if (ended && (state.parser.sawDsml || state.native != null)) {
           _failure ??= DsmlFailure.unexpectedFinish;
         }
         _observe(state, reason);
@@ -191,16 +248,33 @@ class DeepSeekChatResponse {
 
         final hasNative = _checkNative(delta);
         if (hasNative) {
-          final tools = {
-            for (final key in const ['tool_calls', 'function_call'])
-              if (delta.containsKey(key)) key: delta.remove(key),
-          };
-          native.add({
-            if (delta.isEmpty && reason == null) ...choice,
-            'index': index,
-            'delta': tools,
-            'finish_reason': null,
-          });
+          final tools = delta.remove('tool_calls');
+          final function = delta.remove('function_call');
+          legacyNative ??= function != null;
+          if (ended || index < 0) _failure ??= DsmlFailure.unexpectedFinish;
+          if (_failure == null) {
+            final buffer = state.native ??= _NativeChoice(
+              index,
+              header,
+              legacyNative,
+            );
+            final progress = tracker != null && index == 0
+                ? StringBuffer()
+                : null;
+            _failure = buffer.add(
+              tools: tools,
+              function: function,
+              names: _toolNames,
+              reserve: _reserve,
+              progress: progress,
+            );
+            if (_failure != null) state.native = null;
+            if (progress != null && progress.isNotEmpty) {
+              tracker!.lastUpstreamMs = receivedMs;
+              staged += progress.length;
+              fragment = progress.toString().hashCode;
+            }
+          }
         }
         if (reason != null) {
           finishing.add(choice);
@@ -216,19 +290,10 @@ class DeepSeekChatResponse {
         continue;
       }
 
-      if (native.isNotEmpty && _failure == null) {
-        final chunk = {
-          ...decoded,
-          'choices': native,
-          if (decoded['usage'] != null) 'usage': null,
-        };
-        if (_reserve(jsonEncode(chunk).length)) {
-          nativeFrames.add(chunk);
-        } else {
-          _failure = DsmlFailure.bufferLimit;
-        }
+      if (_failure == null && tracker != null && staged > 0) {
+        final signal = tracker.admit(staged, fragment!);
+        if (signal != null) yield signal;
       }
-      if (_failure != null) nativeFrames.clear();
 
       for (final choice in finishing) {
         final delta = choice['delta'] as Map<String, dynamic>;
@@ -251,8 +316,18 @@ class DeepSeekChatResponse {
               {...choice, 'delta': <String, dynamic>{}},
           ],
         };
-        if (_reserve(jsonEncode(terminal).length)) {
+        // Some providers attach cumulative usage to every native delta.
+        // A newer snapshot supersedes the last usage-only frame. Never
+        // replace a choice finish or charge all the repeated envelopes.
+        if (pendingUsageUnits > 0 && decoded['usage'] != null) {
+          terminalFrames.removeLast();
+          _bufferedUnits -= pendingUsageUnits;
+        }
+        pendingUsageUnits = 0;
+        final units = jsonEncode(terminal).length;
+        if (_reserve(units)) {
           terminalFrames.add(terminal);
+          if (_sawNative && finishing.isEmpty) pendingUsageUnits = units;
         } else {
           _failure ??= DsmlFailure.bufferLimit;
           final safeTerminal = _withoutToolFinish(terminal);
@@ -277,13 +352,18 @@ class DeepSeekChatResponse {
       if (state.parser.sawDsml && state.finishReason == null) {
         _failure ??= DsmlFailure.truncated;
       }
+      final native = state.native;
+      if (native != null) {
+        _failure ??= done == null
+            ? DsmlFailure.truncated
+            : native.validate(state.finishReason);
+      }
     }
 
     if (_failure == null) {
-      for (final chunk in nativeFrames) {
-        yield _event(chunk);
-      }
       for (final entry in _choices.entries) {
+        final native = entry.value.native;
+        if (native != null) yield _event(native.complete());
         final calls = entry.value.calls;
         if (calls.isEmpty) continue;
         yield _event(
@@ -442,6 +522,58 @@ class _ChoiceContent {
   _ChoiceContent(this.parser, this.calls);
 
   final DsmlContent parser;
+  _NativeChoice? native;
   final List<Map<String, dynamic>> calls;
   Object? finishReason;
+}
+
+/// Request-local telemetry. The nonce is never included in logs.
+final class _StagedProgress {
+  static const prefix = ': lite-oneapi-staged-v1 ';
+  static final _identifier = RegExp(r'^[A-Za-z0-9_-]{22,48}$');
+  static _StagedProgress? fromContext(Object? value) {
+    if (value case (final String id, final String nonce)) {
+      if (_identifier.hasMatch(id) && _identifier.hasMatch(nonce)) {
+        return _StagedProgress(id, nonce);
+      }
+    }
+    return null;
+  }
+
+  _StagedProgress(this.id, this.nonce);
+  final String id;
+  final String nonce;
+  final _clock = Stopwatch()..start();
+  int get elapsedMs => _clock.elapsedMilliseconds;
+  int? lastUpstreamMs;
+  int? _lastStagedMs;
+  int _units = 0;
+  int? _lastFragment;
+  int _repeats = 0;
+  int _suppressed = 0;
+
+  List<int>? admit(int units, int fragment) {
+    _lastStagedMs = elapsedMs;
+    _units += units;
+    // Equal adjacent deltas may be legitimate repeated string contents.
+    // Bound how long they can claim progress without altering the payload.
+    _repeats = fragment == _lastFragment ? _repeats + 1 : 1;
+    _lastFragment = fragment;
+    if (_repeats > 16) {
+      _suppressed++;
+      return null;
+    }
+    return utf8.encode(
+      '$prefix$nonce $_units $lastUpstreamMs $_lastStagedMs\n\n',
+    );
+  }
+
+  void finish(int bufferedUnits, int nativeCalls) {
+    DeepSeekChatResponse._logger.info(
+      '[ADAPTER] DeepSeek stream attempt=$id elapsedMs=$elapsedMs '
+      'lastUpstreamMs=$lastUpstreamMs lastStagedMs=$_lastStagedMs '
+      'stagedUnits=$_units suppressedRepeats=$_suppressed '
+      'bufferedUnits=$bufferedUnits nativeCalls=$nativeCalls',
+    );
+  }
 }

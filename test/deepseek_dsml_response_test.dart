@@ -43,6 +43,374 @@ const _header = {
 };
 
 void main() {
+  group('bounded native tool staging', () {
+    Map<String, dynamic> part(
+      int slot,
+      String args, {
+      String? id,
+      String? name,
+    }) => {
+      'index': slot,
+      'id': ?id,
+      'function': {'name': ?name, 'arguments': args},
+    };
+
+    Map<String, dynamic> native(
+      List<Map<String, dynamic>> calls, {
+      int choice = 0,
+    }) => _chunk({'tool_calls': calls}, index: choice);
+    final usage = {..._header, 'choices': [], 'usage': _usage};
+    final end = _chunk({}, finish: 'tool_calls');
+
+    test(
+      'thousands of fragments keep one envelope and the latest usage',
+      () async {
+        final args = jsonEncode({'value': '新 a\n"\\' * 920});
+        final response = await _stream([
+          for (var i = 0; i < args.length; i++)
+            {
+              ...native([_native(arguments: args[i])]),
+              'id': 'z' * 120,
+              'usage': {..._usage, 'completion_tokens': i},
+            },
+          {...end, 'usage': _usage},
+        ], transportFrameSize: 16384);
+        final wire = await response.readAsString(utf8);
+        expect(wire, isNot(contains('buffer_limit')));
+        final chunks = await _standardClient(_response(wire)).toList();
+        final choices = chunks.expand((c) => c.choices);
+        final calls = choices.expand((c) => c.delta.toolCalls ?? []);
+        expect(calls.single.function.arguments, args);
+        expect(calls.single.id, 'call_native');
+        expect(chunks.map((c) => c.usage?.totalTokens).nonNulls, [14]);
+        expect(choices.map((c) => c.finishReason).nonNulls, ['tool_calls']);
+      },
+    );
+
+    test(
+      'choice and slot remain independent across interleaved fragments',
+      () async {
+        final response = await _stream([
+          native([
+            part(1, '{"b":', id: 'b', name: _otherTool),
+            part(0, '{', id: 'a', name: _tool),
+          ]),
+          native([part(0, '{"a":', id: 'a', name: _tool)], choice: 1),
+          native([part(0, '}'), part(1, '2}')]),
+          end,
+          native([part(0, '1}')], choice: 1),
+          _chunk({}, index: 1, finish: 'tool_calls'),
+          usage,
+        ]);
+        final chunks = await _standardClient(response).toList();
+        final calls = <String, String>{};
+        for (final c in chunks.expand((c) => c.choices)) {
+          for (final call in c.delta.toolCalls ?? []) {
+            calls['${c.index}/${call.index}/${call.id}'] =
+                call.function.arguments;
+          }
+        }
+        expect(calls, {'0/0/a': '{}', '0/1/b': '{"b":2}', '1/0/a': '{"a":1}'});
+      },
+    );
+
+    test(
+      'legacy function_call retains its wire type and argument text',
+      () async {
+        final response = await _stream([
+          _chunk({
+            'function_call': {'name': _tool, 'arguments': '{  "a":'},
+          }),
+          _chunk({
+            'function_call': {'arguments': ' 1.0}'},
+          }, finish: 'function_call'),
+          usage,
+        ]);
+        final wire = await response.readAsString(utf8);
+        final first = jsonDecode(wire.split('\n').first.substring(6));
+        expect(first['choices'].single['delta'], {
+          'function_call': {'name': _tool, 'arguments': '{  "a": 1.0}'},
+        });
+        expect(wire, isNot(contains('"tool_calls"')));
+      },
+    );
+
+    final valid = native([_native()]);
+    for (final (label, extra, reason)
+        in <(String, List<Map<String, dynamic>>, String)>[
+          (
+            'new id on same index',
+            [
+              native([part(0, '', id: 'new')]),
+              end,
+            ],
+            'invalid_parameter',
+          ),
+          (
+            'new name on same index',
+            [
+              native([part(0, '', name: _otherTool)]),
+              end,
+            ],
+            'invalid_parameter',
+          ),
+          (
+            'duplicate id',
+            [
+              native([part(1, '{}', id: 'call_native', name: _tool)]),
+              end,
+            ],
+            'invalid_parameter',
+          ),
+          (
+            'unknown name',
+            [
+              native([part(1, '{}', id: 'b', name: 'missing')]),
+              end,
+            ],
+            'unknown_tool',
+          ),
+          (
+            'bad sibling',
+            [
+              native([part(1, '{"x"', id: 'b', name: _otherTool)]),
+              end,
+            ],
+            'invalid_parameter',
+          ),
+          (
+            'non-object sibling',
+            [
+              native([part(1, '[]', id: 'b', name: _otherTool)]),
+              end,
+            ],
+            'invalid_parameter',
+          ),
+          (
+            'no slot',
+            [
+              native([
+                {
+                  'function': {'arguments': '{}'},
+                },
+              ]),
+              end,
+            ],
+            'invalid_parameter',
+          ),
+          (
+            'wrong wire type',
+            [
+              _chunk({
+                'function_call': {'name': _tool, 'arguments': '{}'},
+              }),
+              end,
+            ],
+            'mixed_tool_calls',
+          ),
+          ('missing finish', [], 'truncated'),
+          (
+            'data after finish',
+            [
+              end,
+              native([part(0, ' ')]),
+            ],
+            'unexpected_finish',
+          ),
+          (
+            'unfinished sibling choice',
+            [
+              end,
+              native([_native()], choice: 1),
+            ],
+            'truncated',
+          ),
+          (
+            'oversized sibling id',
+            [
+              native([part(1, '{}', id: 'b' * 1048576, name: _tool)]),
+              end,
+            ],
+            'buffer_limit',
+          ),
+          (
+            'shared cap across choices',
+            [
+              native([_native(arguments: ' ' * 530000)], choice: 1),
+              native([part(0, ' ' * 530000)]),
+              end,
+            ],
+            'buffer_limit',
+          ),
+        ]) {
+      test('$label rejects the entire batch', () async {
+        final response = await _stream([
+          valid,
+          ...extra,
+          usage,
+        ], transportFrameSize: 16384);
+        await _expectStreamError(response, reason);
+      });
+    }
+    test('missing DONE cannot commit a pending native batch', () async {
+      await _expectStreamError(
+        await _stream([valid, end, usage], done: false),
+        'truncated',
+        done: false,
+      );
+    });
+    test('length remains visible but no native delta can escape', () async {
+      await _expectStreamError(
+        await _stream([valid, _chunk({}, finish: 'length'), usage]),
+        'truncated',
+        finish: 'length',
+      );
+    });
+    test(
+      'provider error after valid finish discards the whole candidate',
+      () async {
+        final wire = await (await _stream([
+          valid,
+          end,
+          {
+            'error': {'code': 'bad'},
+          },
+        ])).readAsString(utf8);
+        expect(wire, contains('"code":"bad"'));
+        expect(wire, isNot(contains('call_native')));
+        expect(wire, isNot(contains('"tool_calls"')));
+      },
+    );
+  });
+
+  group('discardable progress', () {
+    final nonce = 'stream-${'s' * 22}';
+    final context = {
+      'lite_oneapi.stagedProgress': ('attempt-${'a' * 22}', nonce),
+    };
+    const prefix = ': lite-oneapi-staged-v1 ';
+    Future<String> adapt(String wire, {bool enabled = true}) async {
+      final result = await _adapt(
+        Response.ok(wire, context: enabled ? context : const {}),
+      );
+      return result.readAsString(utf8);
+    }
+
+    test(
+      'only admitted value bytes earn credit, never markup or usage',
+      () async {
+        final wire = [
+          '$prefix$nonce 900 0 0\n\n',
+          ': ping\r\n\r\n',
+          _sse(_chunk({'role': 'assistant'})),
+          _sse(_chunk({'content': '$_open$_invoke'})),
+          _sse(
+            _chunk({
+              'content': '<${_tag}parameter name="value" string="true">',
+            }),
+          ),
+          _sse(_chunk({'content': ' '})),
+          _sse(_chunk({'content': 'private'})),
+          _sse(_chunk({'content': '</｜DS'})),
+          _sse(
+            _chunk({
+              'content': 'ML｜parameter>$_endInvoke$_close',
+            }, finish: 'stop'),
+          ),
+          _sse({..._header, 'choices': [], 'usage': _usage}),
+          'data: [DONE]\n\n',
+        ].join();
+        final output = await adapt(wire);
+        final signals = const LineSplitter()
+            .convert(output)
+            .where((s) => s.startsWith(prefix));
+        expect(signals, hasLength(1));
+        expect(
+          signals.single,
+          matches(
+            RegExp(
+              '^$prefix$nonce 7 '
+              r'\d+ \d+$',
+            ),
+          ),
+        );
+        expect(output.indexOf(prefix), lessThan(output.indexOf('private')));
+        expect(output, contains(': ping'));
+        expect(output, contains('"tool_calls"'));
+        expect(await adapt(wire, enabled: false), isNot(contains(prefix)));
+      },
+    );
+
+    test(
+      'native IDs, names, blanks and unknown tools cannot create credit',
+      () async {
+        final wire = [
+          _sse(
+            _chunk({
+              'tool_calls': [_native(arguments: '')],
+            }),
+          ),
+          _sse(
+            _chunk({
+              'tool_calls': [
+                {
+                  'index': 0,
+                  'id': 'call_native',
+                  'function': {'arguments': ' '},
+                },
+              ],
+            }),
+          ),
+          _sse(
+            _chunk({
+              'tool_calls': [
+                {
+                  'index': 1,
+                  'function': {'name': 'not-declared', 'arguments': '{}'},
+                },
+              ],
+            }),
+          ),
+          _sse(
+            _chunk({
+              'tool_calls': [
+                {
+                  'index': 0,
+                  'function': {'arguments': '{}'},
+                },
+              ],
+            }),
+          ),
+          _sse(_chunk({'content': _emptyCall}, finish: 'stop')),
+          'data: [DONE]\n\n',
+        ].join();
+        final output = await adapt(wire);
+        expect(output, isNot(contains(prefix)));
+        expect(output, contains('mixed_tool_calls'));
+        expect(output, isNot(contains('"tool_calls"')));
+      },
+    );
+
+    test('buffer limit and invalidated candidates stop progress', () async {
+      final output = await adapt(
+        [
+          _sse(
+            _chunk({
+              'content':
+                  '$_doubleOpen$_doubleInvoke<${_doubleTag}invoke name="value" string="',
+            }),
+          ),
+          _sse(_chunk({'content': 'x' * 1048577})),
+          _sse(_chunk({'content': 'more'}, finish: 'stop')),
+          'data: [DONE]\n\n',
+        ].join(),
+      );
+      expect(output, isNot(contains(prefix)));
+      expect(output, contains('buffer_limit'));
+      expect(output, isNot(contains('"tool_calls"')));
+    });
+  });
+
   final html =
       '<!doctype html>\n<main>\n'
       '${'<article title="引号">中文 🧪 path\\to\\file &amp;</article>\n' * 192}'
