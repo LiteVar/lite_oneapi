@@ -1,3 +1,8 @@
+## 0.4.1
+
+- Convert complete DeepSeek DSML calls for declared functions into standard OpenAI tool calls in streaming and JSON Chat Completions responses.
+- Report malformed or mixed DSML responses with `deepseek_dsml_format_error` and suppress their tool calls while preserving the `length` finish reason.
+
 ## 0.4.0
 
 - Add OpenRouter-compatible image and video generation endpoints with model discovery, video job polling, and downloads.

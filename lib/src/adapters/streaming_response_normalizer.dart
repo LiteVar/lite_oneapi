@@ -85,7 +85,7 @@ class StreamingResponseNormalizer {
   }
 
   static String _normalizeFrame(String frame) {
-    final String? data = _extractData(frame);
+    final String? data = sseFrameData(frame);
     if (data == null || data == '[DONE]') {
       return '$frame\n\n';
     }
@@ -99,7 +99,7 @@ class StreamingResponseNormalizer {
     return 'data: ${jsonEncode(normalized)}\n\n';
   }
 
-  static String? _extractData(String frame) {
+  static String? sseFrameData(String frame) {
     final List<String> dataLines = frame
         .split('\n')
         .where((String line) => line.startsWith('data:'))

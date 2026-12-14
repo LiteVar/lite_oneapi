@@ -6,10 +6,31 @@ import '../../reasoning_compatibility.dart';
 import '../../../define.dart';
 import '../../../api/meta.dart';
 import '../openai/adapter.dart';
+import 'response.dart';
 
 class DeepSeekAdapter extends OpenAIAdapter {
   @override
   String get providerName => 'deepseek';
+
+  @override
+  Future<Response> doResponse(Response response, Meta meta) async {
+    final normalized = await super.doResponse(response, meta);
+    if (meta.mode != RelayMode.ChatCompletions ||
+        response.statusCode < 200 ||
+        response.statusCode >= 300) {
+      return normalized;
+    }
+    final names = DeepSeekChatResponse.toolNames(meta.requestBody);
+    if (names.isEmpty) return normalized;
+
+    final normalizer = DeepSeekChatResponse(names);
+    return meta.isStream
+        ? normalized.change(
+            body: normalizer.normalizeStream(normalized.read()),
+            headers: {'content-length': null},
+          )
+        : normalizer.normalizeJson(normalized);
+  }
 
   @override
   String getRequestURL(Request request, Meta meta) {
