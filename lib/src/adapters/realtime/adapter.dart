@@ -27,6 +27,14 @@ Event object(dynamic value) {
 
 const pcm = {'type': 'audio/pcm', 'rate': 24000};
 
+String providerVoice(Object? voice) {
+  final id = voice is Map ? voice['id'] : voice;
+  if (id is! String || id.trim().isEmpty) {
+    throw const FormatException('Expected a voice name or a custom voice ID.');
+  }
+  return id;
+}
+
 void checkPcm(Event audio) {
   for (final direction in ['input', 'output']) {
     final format = object(object(audio[direction])['format']);

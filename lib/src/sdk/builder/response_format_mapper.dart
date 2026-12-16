@@ -1,6 +1,5 @@
-// ignore_for_file: implementation_imports
-
-import 'package:dart_openai_sdk/src/core/utils/extensions.dart';
+import 'package:dart_openai_sdk/dart_openai_sdk.dart'
+    show ObjectSchemaExtension;
 import 'package:ovo/ovo.dart' as ovo;
 
 class LiteOneApiResponseFormatMapper {

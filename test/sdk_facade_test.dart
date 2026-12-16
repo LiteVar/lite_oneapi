@@ -28,6 +28,22 @@ class FakeGatewayService extends LiteOneApiGatewayService {
 
 void main() {
   group('LiteOneApiClient SDK facade', () {
+    test('chat implements the SDK public interface', () {
+      const sdk = ContextualOpenAIChat(OpenAIClientConfig());
+      final OpenAIChatBase chat = LiteOneApiClient().chat;
+      void compatible<T extends Function>(T signature, Function method) {
+        expect(method, isA<T>());
+      }
+
+      expect('/${chat.endpoint}', sdk.endpoint);
+      compatible(sdk.create, chat.create);
+      compatible(sdk.createStream, chat.createStream);
+      compatible(
+        sdk.createRemoteFunctionStream,
+        chat.createRemoteFunctionStream,
+      );
+    });
+
     test('chat.create maps request and parses OpenAI-style response', () async {
       final fakeGateway = FakeGatewayService()
         ..nextResponse = Response.ok(

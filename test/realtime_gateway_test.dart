@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:dart_openai_sdk/dart_openai_sdk.dart' as sdk;
 import 'package:lite_oneapi/src/api/middleware.dart';
 import 'package:lite_oneapi/src/config.dart';
 import 'package:lite_oneapi/src/core/gateway_service.dart';
@@ -137,6 +138,100 @@ void main() {
     },
   );
 
+  for (final (provider, voice) in [
+    ('openai', 'marin'),
+    ('qwen', 'Tina'),
+    ('glm', 'tongtong'),
+    ('doubao', 'zh_female_vv_jupiter_bigtts'),
+  ]) {
+    test(
+      'SDK connects, updates voice and streams audio through $provider',
+      () async {
+        final server = await _Server.start();
+        final realtime = sdk.OpenAIClient(
+          baseUrl: 'http://127.0.0.1:${server.gateway.port}/v1',
+          apiKey: 'client',
+          additionalHeaders: {
+            'X-Adapter': provider,
+            'X-Base-URL': 'ws://127.0.0.1:${server.vendor.port}',
+          },
+          requestsTimeOut: const Duration(seconds: 3),
+          showLogs: false,
+        ).realtime;
+        addTearDown(realtime.dispose);
+        final omni = provider == 'qwen' || provider == 'glm';
+        final vendor = server.vendor.first.then((request) async {
+          final peer = _Peer(await WebSocketTransformer.upgrade(request));
+          addTearDown(() => peer.ws.close());
+          if (provider == 'doubao') {
+            expect((await peer.next())['type'], 'session.create');
+          }
+          peer.send({
+            'type': 'session.created',
+            'session': {
+              'id': 'sess_1',
+              'model': 'deployment',
+              if (omni)
+                'voice': voice
+              else
+                'audio': {
+                  'output': {'voice': voice},
+                },
+            },
+          });
+          return peer;
+        });
+        final session = await realtime.connect(model: 'deployment');
+        final peer = await vendor;
+        expect(session.model, 'deployment');
+        expect(session.voice, voice);
+        final updatedVoice = provider == 'openai' ? 'cedar' : 'Vendor-Voice';
+        final update = realtime.updateSession(
+          sessionConfig: session.copyWith(
+            instructions: 'hello',
+            voice: updatedVoice,
+          ),
+        );
+        final sent = await peer.next();
+        expect(sent['type'], 'session.update');
+        final config = sent['session'];
+        expect(config['instructions'], 'hello');
+        if (provider == 'glm') {
+          expect(config['max_response_output_tokens'], 1024);
+        }
+        final outputVoice = omni
+            ? config['voice']
+            : config['audio']['output']['voice'];
+        expect(outputVoice, updatedVoice);
+        peer.send({'type': 'session.updated', 'session': config});
+        await update;
+        expect(realtime.currentSession!.voice, updatedVoice);
+        await realtime.sendAudioData(audioData: Uint8List(960));
+        final packet = await peer.next();
+        expect(packet['type'], 'input_audio_buffer.append');
+        expect(
+          base64Decode(packet['audio']),
+          hasLength(provider == 'doubao' ? 640 : 960),
+        );
+        final delta = realtime.eventStream.firstWhere(
+          (event) =>
+              event.type ==
+              sdk.OpenAIRealtimeEventTypeModel.responseOutputAudioDelta,
+        );
+        peer.send({
+          'type': omni ? 'response.audio.delta' : 'response.output_audio.delta',
+          'delta': 'AAAAAA==',
+        });
+        expect(
+          (await delta.timeout(const Duration(seconds: 3))).toMap()['delta'],
+          'AAAAAA==',
+        );
+        await realtime.disconnect();
+        expect(realtime.isConnected, isFalse);
+      },
+    );
+  }
+
   for (final provider in ['qwen', 'glm']) {
     test(
       '$provider converts both directions for the same unregistered model',
@@ -175,7 +270,9 @@ void main() {
                 'turn_detection': null,
                 'format': {'type': 'audio/pcm', 'rate': 24000},
               },
-              'output': {'voice': 'v'},
+              'output': {
+                'voice': {'id': 'v'},
+              },
             },
             'instructions': 'hello',
             'extension': {'flag': true},
@@ -203,6 +300,7 @@ void main() {
         final ack = await link.client.next();
         expect(ack['session']['output_modalities'], ['audio']);
         expect(ack['session']['audio']['input']['format']['rate'], 24000);
+        expect(ack['session']['audio']['output']['voice'], 'v');
         for (final type in [
           'input_audio_buffer.append',
           'input_audio_buffer.commit',
@@ -273,7 +371,9 @@ void main() {
       'session': {
         'instructions': 'be concise',
         'audio': {
-          'output': {'voice': 'z'},
+          'output': {
+            'voice': {'id': 'z'},
+          },
         },
       },
     });
@@ -281,7 +381,9 @@ void main() {
     expect(config['id'], 'a');
     expect(config['audio']['output']['voice'], 'z');
     link.vendor.send({'type': 'session.updated', 'session': config});
-    expect((await link.client.next())['type'], 'session.updated');
+    final updated = await link.client.next();
+    expect(updated['type'], 'session.updated');
+    expect(updated['session']['audio']['output']['voice'], 'z');
     link.client.send({
       'type': 'input_audio_buffer.append',
       'audio': base64Encode(Uint8List(1230)),

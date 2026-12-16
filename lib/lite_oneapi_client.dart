@@ -5,7 +5,7 @@
 /// `lite_oneapi.dart` for applications that host the gateway themselves.
 library;
 
-export 'package:dart_openai_sdk/dart_openai_sdk.dart' hide OpenAI, OpenAIClient;
+export 'package:dart_openai_sdk/dart_openai_sdk.dart' hide OpenAIClient;
 
 export 'src/sdk/lite_oneapi_client.dart';
 export 'src/sdk/config/client_config.dart';

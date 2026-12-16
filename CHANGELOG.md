@@ -1,3 +1,8 @@
+## 0.6.0
+
+- Upgrade `dart_openai_sdk` to 7.1.0 and implement its public `OpenAIChatBase` interface. Applications using the SDK's removed legacy Completions or Edits types through our exports must migrate to Chat Completions or Responses.
+- Preserve Realtime voice names as strings for Qwen, GLM and Doubao. Read the selected voice from `session.voice`.
+
 ## 0.5.0
 
 - Add WebSocket forwarding at `/v1/realtime` for OpenAI, Qwen Omni, GLM and Doubao Voice. Select a protocol independently of the deployment name using `adapter` or `X-Adapter`.

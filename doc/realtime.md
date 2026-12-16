@@ -73,6 +73,38 @@ OpenAI 直接透传文本帧。千问与 GLM 适配会话、音频、文本、�
 
 本版本面向 WebSocket 语音会话。豆包适配器暂不支持旧版二进制协议、单条文本提问或单独发起 `response.create`。跨厂商工具调用、视频、WebRTC、SIP 和独立转录会话未做统一转换。
 
+## 使用 dart_openai_sdk 7.1
+
+通过 [dart_openai_sdk 7.1.0](https://pub.dev/packages/dart_openai_sdk/versions/7.1.0) 的 `OpenAIClient.realtime` 连接已启动的网关。`baseUrl` 填写包含 `/v1` 的网关地址，SDK 会追加 `/realtime`。使用 `X-Adapter` 强制指定转换协议，使用 `X-Base-URL` 覆盖厂商地址。
+
+```dart
+import 'dart:io';
+import 'package:dart_openai_sdk/dart_openai_sdk.dart';
+
+Future<void> main() async {
+  final realtime = OpenAIClient(
+    baseUrl: 'http://127.0.0.1:9517/v1',
+    apiKey: Platform.environment['API_KEY']!,
+    additionalHeaders: const {'X-Adapter': 'qwen'},
+  ).realtime;
+  try {
+    final session = await realtime.connect(model: 'qwen3.5-omni-flash-realtime');
+    await realtime.updateSession(
+      sessionConfig: session.copyWith(
+        instructions: '请用中文简短回答。',
+        voice: 'Tina',
+      ),
+    );
+    print(realtime.currentSession?.voice);
+  } finally {
+    await realtime.disconnect();
+    realtime.dispose();
+  }
+}
+```
+
+千问、GLM 和豆包会在 `session.created` 和 `session.updated` 的 `session.audio.output.voice` 中返回原始音色字符串。SDK 通过 `session.voice` 读取音色，通过 `copyWith(voice: ...)` 更新音色。OpenAI 连接继续原样转发。GLM 适配器将超过 1024 的输出上限及 `inf` 转为 1024，包含 SDK 默认的 4096。
+
 ## 快速验证
 
 先运行 `dart run bin/server.dart`。在另一个终端设置 `API_KEY`，再运行[示例](../example/realtime_smoke.dart)。示例读取进程环境变量。默认仅验证会话创建与更新，可选传入一段短语音文件，验证上行音频和下行字节数。

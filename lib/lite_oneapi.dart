@@ -1,6 +1,6 @@
 library;
 
-export 'package:dart_openai_sdk/dart_openai_sdk.dart' hide OpenAI, OpenAIClient;
+export 'package:dart_openai_sdk/dart_openai_sdk.dart' hide OpenAIClient;
 
 export 'src/config.dart';
 export 'src/core/gateway_service.dart';

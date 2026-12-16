@@ -16,7 +16,7 @@ dart pub add lite_oneapi
 
 ```yaml
 dependencies:
-  lite_oneapi: ^0.5.0
+  lite_oneapi: ^0.6.0
 ```
 
 ## 使用

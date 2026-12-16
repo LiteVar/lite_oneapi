@@ -1,6 +1,6 @@
 name: lite_oneapi
 description: A lightweight Dart LLM API gateway and SDK supporting OpenAI Chat Completions, Responses, and Anthropic Messages across providers.
-version: 0.5.0
+version: 0.6.0
 repository: https://github.com/LiteVar/lite_oneapi
 
 environment:
@@ -8,7 +8,7 @@ environment:
 
 dependencies:
   crypto: ^3.0.7
-  dart_openai_sdk: ^6.2.0
+  dart_openai_sdk: ^7.1.0
   shelf: ^1.4.3
   shelf_router: ^1.1.5
   shelf_web_socket: ^3.0.0

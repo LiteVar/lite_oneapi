@@ -1,15 +1,13 @@
-// ignore_for_file: implementation_imports
-
 import 'dart:convert';
 
 import 'package:dart_openai_sdk/dart_openai_sdk.dart'
     show
+        OpenAIChatBase,
         OpenAIChatCompletionChoiceMessageModel,
         OpenAIChatCompletionModel,
         OpenAIStreamChatCompletionModel,
         OpenAIToolModel,
         RequestFailedException;
-import 'package:dart_openai_sdk/src/instance/chat/chat.dart' show OpenAIChat;
 import 'package:http/http.dart' as http;
 
 import '../../core/gateway_service.dart';
@@ -19,7 +17,8 @@ import '../mapper/chat_response.dart';
 import '../mapper/chat_stream_response.dart';
 import '../mapper/error_mapper.dart';
 
-class LiteOneApiChat implements OpenAIChat {
+/// Chat Completions using SDK models and Lite OneAPI's in-process routing.
+class LiteOneApiChat implements OpenAIChatBase {
   final LiteOneApiClientConfig config;
   final LiteOneApiGatewayService gatewayService;
 

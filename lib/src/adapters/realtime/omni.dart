@@ -61,7 +61,9 @@ class OmniAdapter extends RealtimeAdapter {
       final audio = object(response.remove('audio'));
       checkPcm(audio);
       final output = object(audio['output']);
-      if (output.containsKey('voice')) response['voice'] = output['voice'];
+      if (output.containsKey('voice')) {
+        response['voice'] = providerVoice(output['voice']);
+      }
       _modalities(response);
       if (response.containsKey('max_output_tokens')) {
         response['max_output_tokens'] = _limit(response['max_output_tokens']);
@@ -73,7 +75,8 @@ class OmniAdapter extends RealtimeAdapter {
     upstream(event);
   }
 
-  dynamic _limit(dynamic value) => value == 'inf' && _glm ? 1024 : value;
+  dynamic _limit(dynamic value) =>
+      _glm && (value == 'inf' || (value is int && value > 1024)) ? 1024 : value;
 
   void _modalities(Event config) {
     final modes = config.remove('output_modalities');
@@ -100,7 +103,9 @@ class OmniAdapter extends RealtimeAdapter {
     checkPcm(audio);
     final input = object(audio['input']);
     final output = object(audio['output']);
-    if (output.containsKey('voice')) config['voice'] = output.remove('voice');
+    if (output.containsKey('voice')) {
+      config['voice'] = providerVoice(output.remove('voice'));
+    }
     if (input.containsKey('turn_detection')) {
       config['turn_detection'] = input.remove('turn_detection');
     } else if (!_configured) {
@@ -217,7 +222,8 @@ class OmniAdapter extends RealtimeAdapter {
         input[pair.value] = config.remove(pair.key);
       }
     }
-    if (config.containsKey('voice')) output['voice'] = config.remove('voice');
+    final voice = config.remove('voice');
+    if (voice != null) output['voice'] ??= voice;
     config['audio'] = {
       'input': {...input, 'format': pcm},
       'output': {...output, 'format': pcm},

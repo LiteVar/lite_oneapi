@@ -1,5 +1,3 @@
-// ignore_for_file: implementation_imports
-
 import 'package:dart_openai_sdk/dart_openai_sdk.dart'
     show OpenAIChatCompletionChoiceMessageModel, OpenAIToolModel;
 
@@ -69,7 +67,7 @@ class LiteOneApiChatRequestBuilder {
       );
     }
     return {
-      if (extraBody != null) ...extraBody!,
+      ...?extraBody,
       "model": model,
       if (stream) "stream": true,
       "messages": messages

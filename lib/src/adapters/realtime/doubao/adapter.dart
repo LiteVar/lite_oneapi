@@ -31,12 +31,12 @@ class DoubaoAdapter extends RealtimeAdapter {
     final audio = object(config['audio']);
     checkPcm(audio);
     final output = object(audio['output']);
-    if (output['voice'] is String) _voice = output['voice'];
     if (config['output_modalities'] case final List modes) {
       if (!modes.contains('audio')) {
         throw const FormatException('Doubao duplex requires audio output.');
       }
     }
+    if (output.containsKey('voice')) _voice = providerVoice(output['voice']);
     return {
       if (_sessionId != null) 'id': _sessionId,
       'model': route.upstreamModel,
