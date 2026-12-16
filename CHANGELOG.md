@@ -1,3 +1,7 @@
+## 0.5.0
+
+- Add WebSocket forwarding at `/v1/realtime` for OpenAI, Qwen Omni, GLM and Doubao Voice. Select a protocol independently of the deployment name using `adapter` or `X-Adapter`.
+
 ## 0.4.4
 
 - Assemble streamed DeepSeek tool calls within a shared buffer limit. Validate the entire batch before forwarding it so malformed or truncated calls never reach the client.

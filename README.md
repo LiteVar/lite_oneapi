@@ -16,7 +16,7 @@ or:
 
 ```yaml
 dependencies:
-  lite_oneapi: ^0.4.4
+  lite_oneapi: ^0.5.0
 ```
 
 ## Usage
@@ -50,6 +50,11 @@ Adapters are organized by protocol: `lib/src/adapters/chat_completions/<provider
 |---|---|---|
 | OpenAI Responses | `/v1/responses` | OpenAI, DeepSeek, Qwen, Kimi, Doubao, Hunyuan (Tencent Cloud TokenHub) |
 | Anthropic Messages | `/v1/messages` | Anthropic, DeepSeek, Qwen, Zhipu GLM, Kimi, MiniMax, Doubao, Hunyuan (Tencent Cloud TokenHub) |
+| OpenAI Realtime (WebSocket) | `/v1/realtime` | OpenAI, Qwen Omni, Zhipu GLM, Doubao Voice (JSON protocol) |
+
+#### Realtime voice
+
+Connect to `ws://127.0.0.1:9517/v1/realtime?model=my-model` with `Authorization: Bearer <key>` and `X-Adapter: qwen` to force Qwen conversion for any deployment name. You can also use `?model=my-model&adapter=qwen`. Query parameters take priority over headers. Set `X-Base-URL` and `X-Endpoint` to override the upstream. A custom URL uses the client credential unless you provide `X-Upstream-Api-Key`. See the [Realtime configuration guide](doc/realtime.md) and [Dart smoke test](example/realtime_smoke.dart).
 
 #### Quick `.env` smoke test
 

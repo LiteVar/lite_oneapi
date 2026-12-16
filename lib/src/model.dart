@@ -6,10 +6,33 @@ part 'model.g.dart';
 @JsonSerializable(createToJson: false)
 class ModelMapping {
   List<LLMModel> models;
+  final List<RealtimeModel> realtime;
 
-  ModelMapping({required this.models});
+  ModelMapping({required this.models, this.realtime = const []});
 
   factory ModelMapping.fromJson(Map<String, dynamic> json) => _$ModelMappingFromJson(json);
+}
+
+@JsonSerializable(createToJson: false)
+class RealtimeModel {
+  final List<String> names;
+  final String adapter;
+  final String? upstreamModel;
+  final String? baseUrl;
+  final String? endpoint;
+  final int? inputRate;
+
+  const RealtimeModel({
+    required this.names,
+    required this.adapter,
+    this.upstreamModel,
+    this.baseUrl,
+    this.endpoint,
+    this.inputRate,
+  });
+
+  factory RealtimeModel.fromJson(Map<String, dynamic> json) =>
+      _$RealtimeModelFromJson(json);
 }
 
 @JsonSerializable(createToJson: false)

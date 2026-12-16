@@ -14,6 +14,8 @@ import 'package:lite_oneapi/src/media/gateway.dart';
 import 'package:lite_oneapi/src/media/route.dart';
 import 'package:lite_oneapi/src/music/gateway.dart';
 import 'package:lite_oneapi/src/music/route.dart';
+import 'package:lite_oneapi/src/realtime/gateway.dart';
+import 'package:lite_oneapi/src/realtime/route.dart';
 import 'package:lite_oneapi/src/utils/pool.dart';
 import 'package:lite_oneapi/src/utils/logger.dart';
 import 'package:logging/logging.dart';
@@ -32,10 +34,18 @@ class PreparedGatewayRequest {
 class LiteOneApiGatewayService {
   final MediaGateway? mediaGateway;
   final MusicGateway? musicGateway;
+  final RealtimeGateway? realtimeGateway;
 
-  LiteOneApiGatewayService({this.mediaGateway, this.musicGateway});
+  LiteOneApiGatewayService({
+    this.mediaGateway,
+    this.musicGateway,
+    this.realtimeGateway,
+  });
 
   Future<Response> handleHttp(Request request) async {
+    if (RealtimeRoute.matches(request)) {
+      return (realtimeGateway ?? configuredRealtimeGateway).handle(request);
+    }
     final musicRoute = MusicRoute.fromRequest(request);
     if (musicRoute != null) {
       return (musicGateway ?? configuredMusicGateway).handle(request, musicRoute);

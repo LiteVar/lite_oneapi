@@ -15,6 +15,12 @@
         "apiKey": "sk-bbb"
       }
     ],
+    "doubao-realtime": [
+      {
+        "type": "bearer",
+        "apiKey": "your-doubao-voice-api-key"
+      }
+    ],
     "doubao": [
       {
         "type": "bearer",

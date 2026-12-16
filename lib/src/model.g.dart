@@ -10,7 +10,22 @@ ModelMapping _$ModelMappingFromJson(Map<String, dynamic> json) => ModelMapping(
   models: (json['models'] as List<dynamic>)
       .map((e) => LLMModel.fromJson(e as Map<String, dynamic>))
       .toList(),
+  realtime:
+      (json['realtime'] as List<dynamic>?)
+          ?.map((e) => RealtimeModel.fromJson(e as Map<String, dynamic>))
+          .toList() ??
+      const [],
 );
+
+RealtimeModel _$RealtimeModelFromJson(Map<String, dynamic> json) =>
+    RealtimeModel(
+      names: (json['names'] as List<dynamic>).map((e) => e as String).toList(),
+      adapter: json['adapter'] as String,
+      upstreamModel: json['upstreamModel'] as String?,
+      baseUrl: json['baseUrl'] as String?,
+      endpoint: json['endpoint'] as String?,
+      inputRate: (json['inputRate'] as num?)?.toInt(),
+    );
 
 LLMModel _$LLMModelFromJson(Map<String, dynamic> json) => LLMModel(
   names: (json['names'] as List<dynamic>).map((e) => e as String).toList(),

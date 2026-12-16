@@ -16,7 +16,7 @@ dart pub add lite_oneapi
 
 ```yaml
 dependencies:
-  lite_oneapi: ^0.4.4
+  lite_oneapi: ^0.5.0
 ```
 
 ## 使用
@@ -50,6 +50,11 @@ Anthropic 的 OpenAI SDK 兼容端点适合基本 Chat Completions 调用；`res
 |---|---|---|
 | OpenAI Responses | `/v1/responses` | OpenAI、DeepSeek、千问、Kimi、豆包、混元（腾讯云 TokenHub） |
 | Anthropic Messages | `/v1/messages` | Anthropic、DeepSeek、千问、智谱 GLM、Kimi、MiniMax、豆包、混元（腾讯云 TokenHub） |
+| OpenAI Realtime（WebSocket） | `/v1/realtime` | OpenAI、千问 Omni、智谱 GLM、豆包语音（JSON 协议） |
+
+#### 实时语音转发
+
+连接 `ws://127.0.0.1:9517/v1/realtime?model=my-model`，在握手时传入 `Authorization: Bearer <key>` 和 `X-Adapter: qwen` 即可强制使用千问协议。也可用 `?model=my-model&adapter=qwen`。显式选择协议时，模型名可以是未登记的部署名。详见[上游地址、鉴权及语音测试](doc/realtime.md)。
 
 #### 用 `.env` 快速测试
 
