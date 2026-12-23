@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:logging/logging.dart';
 import 'package:shelf/shelf.dart';
+
 import '../config.dart';
 import '../define.dart';
 import '../media/route.dart';
@@ -21,8 +22,10 @@ Middleware checkAuthorization() {
           env == null) {
         return innerHandler(request);
       }
-      final String? authorizationHeader =
-          _headerValue(request.headers, 'authorization');
+      final String? authorizationHeader = _headerValue(
+        request.headers,
+        'authorization',
+      );
       final String? apiKeyHeader = _headerValue(request.headers, 'x-api-key');
       final List<String> apiKeys = env!.apiKeys;
       if (apiKeys.isNotEmpty) {
@@ -47,9 +50,7 @@ Middleware checkAuthorization() {
             headers: {'content-type': 'application/json'},
           );
         }
-        return Response.unauthorized(
-          'Invalid or missing authorization token',
-        );
+        return Response.unauthorized('Invalid or missing authorization token');
       }
       return innerHandler(request);
     };
@@ -77,14 +78,22 @@ Middleware logRequest() {
       if (RealtimeRoute.matches(request) ||
           MediaRoute.fromRequest(request) != null ||
           MusicRoute.fromRequest(request) != null) {
-        logger.log(LogModule.api, "logRequest",
-            detail: "[$method] ${request.requestedUri.path}", level: Level.FINE);
+        logger.log(
+          LogModule.api,
+          "logRequest",
+          detail: "[$method] ${request.requestedUri.path}",
+          level: Level.FINE,
+        );
         return innerHandler(request);
       }
-      String uri = request.requestedUri.toString();
       String body = await request.readAsString();
-      logger.log(LogModule.api, "logRequest",
-          detail: "[$method] $uri $body", level: Level.FINE);
+      logger.log(
+        LogModule.api,
+        "logRequest",
+        detail:
+            "[$method] ${request.requestedUri.path}, bodyLength: ${body.length}",
+        level: Level.FINE,
+      );
       Request newRequest = request.change(body: body);
       return innerHandler(newRequest);
     };

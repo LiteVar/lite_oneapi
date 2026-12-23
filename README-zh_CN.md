@@ -298,6 +298,97 @@ await for (final event in protocolClient.messages.createStream(request: {
 - 示例：`/example/sdk_facade_example.dart`、`/example/sdk_protocol_facade_example.dart`
 - 测试：`/test/sdk_facade_test.dart`
 
+### Dart Native 客户端
+
+通过 `LiteOneApiClient.native(...)` 在 Dart 进程、Flutter 移动端和桌面端直接连接上游。Base URL、API Key、模型 ID 和可选 Adapter 由宿主提供。Native 模式无需启动 Gateway，也无需配置文件、Flutter Assets 或全局 Key Pool。现有 `LiteOneApiClient()` 仍沿用 Gateway 配置和原有调用签名。
+
+Native 客户端的 Chat Completions 和 Responses 遵循 Dart OpenAI SDK 的调用风格，Messages 直接使用 [anthropic_sdk_dart](https://pub.dev/packages/anthropic_sdk_dart) 的请求、响应和流式事件类型。三种协议各自使用独立的请求和响应格式。
+
+```dart
+import 'package:lite_oneapi/lite_oneapi_client.dart';
+import 'package:lite_oneapi/lite_oneapi_anthropic.dart' as anthropic;
+
+Future<void> generate({
+  required String baseUrl,
+  required String apiKey,
+  required String model,
+  required LiteOneApiProtocol protocol,
+  String? adapter,
+}) async {
+  final client = LiteOneApiClient.native(
+    config: LiteOneApiClientConfig(baseUrl: baseUrl, apiKey: apiKey, adapter: adapter),
+    timeout: const Duration(minutes: 2),
+  );
+  try {
+    switch (protocol) {
+      case LiteOneApiProtocol.chatCompletions:
+        final completion = await client.chat.create(
+          model: model,
+          messages: [
+            OpenAIChatCompletionChoiceMessageModel(
+              role: OpenAIChatMessageRole.user,
+              content: [OpenAIChatCompletionChoiceMessageContentItemModel.text('你好')],
+            ),
+          ],
+        );
+        print(completion.choices.first.message.content?.first.text);
+      case LiteOneApiProtocol.responses:
+        final response = await client.responses.create(model: model, input: '你好');
+        print(response.outputText);
+      case LiteOneApiProtocol.messages:
+        final message = await client.messages.create(
+          anthropic.MessageCreateRequest(
+            model: model,
+            maxTokens: 128,
+            messages: [anthropic.InputMessage.user('你好')],
+          ),
+        );
+        print(message.text);
+    }
+  } finally {
+    client.close();
+  }
+}
+```
+
+流式调用使用对应的 `createStream`，参数与非流式生成相同。Chat 返回类型化的增量，Responses 返回事件 Map，Messages 返回类型化的 Anthropic 事件。通过 `createRaw(body)` 可读取适配后的原协议 JSON，通过 `createRawStream(body)` 可读取带 SSE 事件名和 ID 的帧。[可运行示例](example/embedded_example.dart)包含三种流式调用以及 Ctrl+C 停止生成。
+
+#### 供应商查询与上游路径
+
+```dart
+final protocols = LiteOneApiRegistry.listProtocols();
+final providers = LiteOneApiRegistry.listProviders(protocol: LiteOneApiProtocol.messages);
+final supported = LiteOneApiRegistry.supportsProvider(
+  protocol: LiteOneApiProtocol.messages,
+  adapter: 'deepseek',
+);
+```
+
+查询结果只读，包含 Adapter 标识、厂商名、可用的默认 Base URL 和 endpoint。创建客户端时由宿主明确传入选中的 Base URL。
+
+- 省略 `adapter` 时使用通用协议路径。Chat 和 Responses 也可指定 `openai_compatible`，Messages 可指定 `anthropic_compatible`。
+- 指定 `qwen`、`deepseek` 等厂商时，在配置的上游地址上使用对应厂商的原生路径和认证方式。路径处理会保留反代前缀、处理版本路径，并识别已包含完整协议 endpoint 的 Base URL。
+- 显式 `endpoint` 优先。以 `/` 开头表示相对于上游域名的路径。相对路径拼接到 `baseUrl` 的部署路径上。自定义全路径的后缀与协议默认值不同时，请用 `endpoint` 明确指定。
+- 在 `LiteOneApiClientConfig.headers` 里传入额外请求头。未显式提供认证头时，Adapter 会用 `apiKey` 生成相应的认证头。Native 请求禁用自动重定向。
+
+#### 请求取消、错误与 Flutter 使用
+
+```dart
+final token = LiteOneApiCancelToken();
+final request = client.withRequestOptions(
+  cancelToken: token,
+  timeout: const Duration(seconds: 60),
+);
+final events = request.responses.createStream(model: model, input: '你好');
+// 订阅 events，用户点击停止时调用 token.cancel()。
+```
+
+每次独立生成使用一个 token，等待响应头和接收 SSE 时均可取消。超时覆盖整个请求，包括 SSE。HTTP 连接由 Native 客户端管理，请在释放客户端或切换账号时调用 `close()`。从 `withRequestOptions` 返回的请求视图与原客户端共享关闭状态。
+
+捕获 `LiteOneApiException` 后可通过 `kind` 判断错误类型，并读取 `httpStatusCode` 和脱敏后的消息。原始 SSE 中的协议内错误仍按事件返回。Native 如需输出诊断，可传入 `onLog`，宿主的全局日志配置保持原样。
+
+Flutter 项目可添加 `lite_oneapi: ^0.6.1`。Native 使用 Dart IO，支持 iOS、Android、macOS、Windows 和 Linux。生产环境使用 HTTPS 上游。Android 发布版本需声明 `INTERNET` 权限，开启沙箱的 macOS 应用需启用网络客户端 entitlement。API Key 由宿主存储，页面销毁时取消尚未完成的生成。[Flutter 网络配置](https://docs.flutter.dev/data-and-backend/networking)
+
 ### 新增大模型
 
 1. 新增Adapter，假设为：`NewLLMAdapter`

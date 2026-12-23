@@ -11,15 +11,19 @@ import 'dsml.dart';
 part 'native_calls.dart';
 
 class DeepSeekChatResponse {
-  DeepSeekChatResponse(this._toolNames);
+  DeepSeekChatResponse(this._toolNames, {void Function(Level, String)? log})
+    : _log = log ?? _logToHost;
 
   static const _maxBufferedUnits = 1024 * 1024;
   static const _maxChoices = 128;
   static final _random = Random.secure();
   // Use the host logging hierarchy without initializing the standalone server.
   static final _logger = Logger('lite_oneapi.deepseek');
+  static void _logToHost(Level level, String message) =>
+      _logger.log(level, message);
 
   final Set<String> _toolNames;
+  final void Function(Level, String) _log;
   final _choices = <int, _ChoiceContent>{};
   int _bufferedUnits = 0;
   bool _sawDsml = false;
@@ -126,6 +130,7 @@ class DeepSeekChatResponse {
       yield* _normalize(frames, tracker);
     } finally {
       tracker?.finish(
+        _log,
         _bufferedUnits,
         _choices.values.fold<int>(
           0,
@@ -476,7 +481,8 @@ class DeepSeekChatResponse {
           },
         )
         .toSet();
-    _logger.warning(
+    _log(
+      Level.WARNING,
       '[ADAPTER] DeepSeek response format - category=${_failure!.reason}, '
       'choices=${_choices.length}, finish=${ends.join(",")}',
     );
@@ -568,8 +574,13 @@ final class _StagedProgress {
     );
   }
 
-  void finish(int bufferedUnits, int nativeCalls) {
-    DeepSeekChatResponse._logger.info(
+  void finish(
+    void Function(Level, String) log,
+    int bufferedUnits,
+    int nativeCalls,
+  ) {
+    log(
+      Level.INFO,
       '[ADAPTER] DeepSeek stream attempt=$id elapsedMs=$elapsedMs '
       'lastUpstreamMs=$lastUpstreamMs lastStagedMs=$_lastStagedMs '
       'stagedUnits=$_units suppressedRepeats=$_suppressed '

@@ -1,11 +1,8 @@
 import 'dart:convert';
 
 import 'package:lite_oneapi/src/adapters/adapter.dart';
-import 'package:lite_oneapi/src/adapters/chat_completions/request.dart';
 import 'package:lite_oneapi/src/adapters/exception.dart';
 import 'package:lite_oneapi/src/adapters/model.dart';
-import 'package:lite_oneapi/src/adapters/messages/request.dart';
-import 'package:lite_oneapi/src/adapters/responses/request.dart';
 import 'package:lite_oneapi/src/define.dart';
 import 'package:lite_oneapi/src/api/meta.dart';
 import 'package:lite_oneapi/src/config.dart';
@@ -21,14 +18,13 @@ import 'package:lite_oneapi/src/utils/logger.dart';
 import 'package:logging/logging.dart';
 import 'package:shelf/shelf.dart';
 
+import 'text_request.dart';
+
 class PreparedGatewayRequest {
   final LLMAdapter adapter;
   final Meta meta;
 
-  const PreparedGatewayRequest({
-    required this.adapter,
-    required this.meta,
-  });
+  const PreparedGatewayRequest({required this.adapter, required this.meta});
 }
 
 class LiteOneApiGatewayService {
@@ -48,15 +44,25 @@ class LiteOneApiGatewayService {
     }
     final musicRoute = MusicRoute.fromRequest(request);
     if (musicRoute != null) {
-      return (musicGateway ?? configuredMusicGateway).handle(request, musicRoute);
+      return (musicGateway ?? configuredMusicGateway).handle(
+        request,
+        musicRoute,
+      );
     }
     final mediaRoute = MediaRoute.fromRequest(request);
     if (mediaRoute != null) {
-      return (mediaGateway ?? configuredMediaGateway).handle(request, mediaRoute);
+      return (mediaGateway ?? configuredMediaGateway).handle(
+        request,
+        mediaRoute,
+      );
     }
     final String payload = await request.readAsString();
-    logger.log(LogModule.api, "Request handle",
-        detail: payload, level: Level.FINEST);
+    logger.log(
+      LogModule.api,
+      "Request handle",
+      detail: 'bodyLength: ${payload.length}',
+      level: Level.FINEST,
+    );
 
     return handleJsonRequest(
       payload: payload,
@@ -129,8 +135,10 @@ class LiteOneApiGatewayService {
     required String code,
     required String requestPath,
   }) {
-    final bool anthropicMessages = getByPath(
-            requestPath.startsWith('/') ? requestPath : '/$requestPath') ==
+    final bool anthropicMessages =
+        getByPath(
+          requestPath.startsWith('/') ? requestPath : '/$requestPath',
+        ) ==
         RelayMode.Messages;
     final Map<String, dynamic> error = anthropicMessages
         ? {
@@ -138,11 +146,7 @@ class LiteOneApiGatewayService {
             'error': {'type': type, 'message': message},
           }
         : {
-            'error': {
-              'message': message,
-              'type': type,
-              'code': code,
-            },
+            'error': {'message': message, 'type': type, 'code': code},
           };
     return Response(
       statusCode,
@@ -157,15 +161,11 @@ class LiteOneApiGatewayService {
     required Map<String, String> requestHeaders,
     required String method,
   }) {
-    final String normalizedPath =
-        requestPath.startsWith("/") ? requestPath : "/$requestPath";
+    final String normalizedPath = requestPath.startsWith("/")
+        ? requestPath
+        : "/$requestPath";
     final Uri uri = Uri.parse("http://localhost$normalizedPath");
-    return Request(
-      method,
-      uri,
-      body: payload,
-      headers: requestHeaders,
-    );
+    return Request(method, uri, body: payload, headers: requestHeaders);
   }
 
   PreparedGatewayRequest prepareRequest({
@@ -176,35 +176,25 @@ class LiteOneApiGatewayService {
     final dynamic decoded = jsonDecode(payload);
     if (decoded is! Map) {
       throw UnsupportedRequestException(
-          'The request body must be a JSON object.');
+        'The request body must be a JSON object.',
+      );
     }
     final Map<String, dynamic> data = Map<String, dynamic>.from(decoded);
     final String? customBaseUrl = _readString(data, ["base_url", "baseUrl"]);
     final String? customAdapter = _readString(data, ["adapter", "channel"]);
-    final String? endpoint =
-        _readString(data, ["endpoint", "url_path", "urlPath"]);
-    final dynamic rawModel = data['model'];
-    if (rawModel == null) {
-      throw UnsupportedRequestException('`model` is required.');
-    }
-    if (rawModel is! String || rawModel.isEmpty) {
-      throw UnsupportedRequestException('`model` must be a non-empty string.');
-    }
-    final String model = rawModel;
+    final String? endpoint = _readString(data, [
+      "endpoint",
+      "url_path",
+      "urlPath",
+    ]);
+    final String model = readTextModel(data);
     logger.log(LogModule.api, "Request handle", detail: "model: $model");
 
-    final String normalizedRequestPath =
-        requestPath.startsWith('/') ? requestPath : '/$requestPath';
+    final String normalizedRequestPath = requestPath.startsWith('/')
+        ? requestPath
+        : '/$requestPath';
     final RelayMode relayMode = getByPath(normalizedRequestPath);
-    final Map<String, dynamic> protocolRequest = switch (relayMode) {
-      RelayMode.ChatCompletions =>
-        ChatCompletionsRequest.fromJson(data).toJson(),
-      RelayMode.Responses => ResponsesRequest.fromJson(data).toJson(),
-      RelayMode.Messages => MessagesRequest.fromJson(data).toJson(),
-      _ => Map<String, dynamic>.from(data),
-    };
-    final Map<String, dynamic> requestData =
-        _sanitizeRequestData(protocolRequest);
+    final requestData = normalizeTextRequest(relayMode, data);
 
     final dynamic rawStream = data['stream'];
     if (rawStream != null && rawStream is! bool) {
@@ -218,8 +208,12 @@ class LiteOneApiGatewayService {
     );
 
     final ModelInfo? mappedModelInfo = _selectModel(model);
-    final ModelInfo? modelInfo =
-        _resolveModelInfo(model, mappedModelInfo, customBaseUrl, customAdapter);
+    final ModelInfo? modelInfo = _resolveModelInfo(
+      model,
+      mappedModelInfo,
+      customBaseUrl,
+      customAdapter,
+    );
     if (modelInfo == null) {
       throw AdapterNotFoundException(model);
     }
@@ -247,21 +241,18 @@ class LiteOneApiGatewayService {
 
     final String originalApiKeyWithBearer = meta.mode == RelayMode.Messages
         ? _readHeader(requestHeaders, 'x-api-key') ??
-            _readHeader(requestHeaders, 'authorization') ??
-            ''
+              _readHeader(requestHeaders, 'authorization') ??
+              ''
         : _readHeader(requestHeaders, 'authorization') ?? '';
     meta = initOriginalApiKeyWithBearer(meta, originalApiKeyWithBearer);
     if (adapterKeyPools != null && meta.useOriginalAuthorization != true) {
-      final IndexItem<ApiKey> indexApiKey =
-          adapterKeyPools![meta.adapterName]!.fetch();
+      final IndexItem<ApiKey> indexApiKey = adapterKeyPools![meta.adapterName]!
+          .fetch();
       meta = initIndexApiKey(meta, indexApiKey);
     }
     adapter.init(meta);
 
-    return PreparedGatewayRequest(
-      adapter: adapter,
-      meta: meta,
-    );
+    return PreparedGatewayRequest(adapter: adapter, meta: meta);
   }
 
   ModelInfo? _selectModel(String model) {
@@ -270,7 +261,10 @@ class LiteOneApiGatewayService {
       for (final String name in llmModel.names) {
         if (name == model) {
           return ModelInfo(
-              name: name, adapter: llmModel.adapter, baseUrl: llmModel.baseUrl);
+            name: name,
+            adapter: llmModel.adapter,
+            baseUrl: llmModel.baseUrl,
+          );
         }
       }
     }
@@ -291,8 +285,12 @@ class LiteOneApiGatewayService {
     return null;
   }
 
-  ModelInfo? _resolveModelInfo(String model, ModelInfo? mappedModelInfo,
-      String? customBaseUrl, String? customAdapter) {
+  ModelInfo? _resolveModelInfo(
+    String model,
+    ModelInfo? mappedModelInfo,
+    String? customBaseUrl,
+    String? customAdapter,
+  ) {
     if (customBaseUrl == null && customAdapter == null) {
       return mappedModelInfo;
     }
@@ -308,14 +306,16 @@ class LiteOneApiGatewayService {
 
     if (!channelAdapterMapper.containsKey(adapterName)) {
       throw UnsupportedRequestException(
-          "Adapter `$adapterName` is not supported.");
+        "Adapter `$adapterName` is not supported.",
+      );
     }
 
     final String resolvedBaseUrl =
         customBaseUrl ?? mappedModelInfo?.baseUrl ?? "";
     if (resolvedBaseUrl.isEmpty) {
       throw UnsupportedRequestException(
-          "A valid `base_url` or mapped provider base URL is required for adapter `$adapterName`.");
+        "A valid `base_url` or mapped provider base URL is required for adapter `$adapterName`.",
+      );
     }
 
     return ModelInfo(
@@ -333,17 +333,5 @@ class LiteOneApiGatewayService {
       }
     }
     return null;
-  }
-
-  Map<String, dynamic> _sanitizeRequestData(Map<String, dynamic> data) {
-    final Map<String, dynamic> requestData = Map<String, dynamic>.from(data);
-    requestData.remove("base_url");
-    requestData.remove("baseUrl");
-    requestData.remove("adapter");
-    requestData.remove("channel");
-    requestData.remove("endpoint");
-    requestData.remove("url_path");
-    requestData.remove("urlPath");
-    return requestData;
   }
 }

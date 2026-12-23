@@ -1,5 +1,7 @@
 import 'dart:convert';
+
 import 'package:shelf/shelf.dart';
+
 import '../../exception.dart';
 import '../../request_compatibility_patch.dart';
 import '../../reasoning_compatibility.dart';
@@ -23,7 +25,7 @@ class DeepSeekAdapter extends OpenAIAdapter {
     final names = DeepSeekChatResponse.toolNames(meta.requestBody);
     if (names.isEmpty) return normalized;
 
-    final normalizer = DeepSeekChatResponse(names);
+    final normalizer = DeepSeekChatResponse(names, log: meta.diagnosticLog);
     return meta.isStream
         ? normalized.change(
             body: normalizer.normalizeStream(
@@ -48,7 +50,9 @@ class DeepSeekAdapter extends OpenAIAdapter {
 
   @override
   Future<Map<String, dynamic>> convertRequest(
-      Request request, Meta meta) async {
+    Request request,
+    Meta meta,
+  ) async {
     Map<String, dynamic> data = jsonDecode(meta.requestBody);
 
     if (meta.mode == RelayMode.ChatCompletions) {
@@ -69,28 +73,34 @@ class DeepSeekAdapter extends OpenAIAdapter {
     if (rawMessages is! List) {
       throw UnsupportedRequestException('`messages` must be an array.');
     }
-    data['messages'] = rawMessages.map((dynamic rawMessage) {
-      if (rawMessage is! Map) {
-        throw UnsupportedRequestException('Each message must be an object.');
-      }
-      final Map<String, dynamic> message =
-          Map<String, dynamic>.from(rawMessage);
-      if (message['prefix'] == true) {
-        throw UnsupportedRequestException(
-          'DeepSeek `prefix: true` requires the Beta API.',
-        );
-      }
-      if (message['role'] == 'developer') message['role'] = 'system';
-      if (message.containsKey('content')) {
-        message['content'] = _convertContent(message['content'], message);
-      } else if (message['role'] != 'assistant' ||
-          (message['tool_calls'] == null && message['function_call'] == null)) {
-        throw UnsupportedRequestException(
-          'Message content is required unless an assistant tool call is present.',
-        );
-      }
-      return message;
-    }).toList(growable: false);
+    data['messages'] = rawMessages
+        .map((dynamic rawMessage) {
+          if (rawMessage is! Map) {
+            throw UnsupportedRequestException(
+              'Each message must be an object.',
+            );
+          }
+          final Map<String, dynamic> message = Map<String, dynamic>.from(
+            rawMessage,
+          );
+          if (message['prefix'] == true) {
+            throw UnsupportedRequestException(
+              'DeepSeek `prefix: true` requires the Beta API.',
+            );
+          }
+          if (message['role'] == 'developer') message['role'] = 'system';
+          if (message.containsKey('content')) {
+            message['content'] = _convertContent(message['content'], message);
+          } else if (message['role'] != 'assistant' ||
+              (message['tool_calls'] == null &&
+                  message['function_call'] == null)) {
+            throw UnsupportedRequestException(
+              'Message content is required unless an assistant tool call is present.',
+            );
+          }
+          return message;
+        })
+        .toList(growable: false);
 
     final dynamic maxTokens = data['max_tokens'];
     final dynamic maxCompletionTokens = data['max_completion_tokens'];
@@ -107,21 +117,26 @@ class DeepSeekAdapter extends OpenAIAdapter {
     data.remove('max_completion_tokens');
 
     if (data['tools'] == null && data['functions'] is List) {
-      data['tools'] = (data['functions'] as List).map((dynamic function) {
-        if (function is! Map) {
-          throw UnsupportedRequestException('Each function must be an object.');
-        }
-        return <String, dynamic>{
-          'type': 'function',
-          'function': Map<String, dynamic>.from(function),
-        };
-      }).toList(growable: false);
+      data['tools'] = (data['functions'] as List)
+          .map((dynamic function) {
+            if (function is! Map) {
+              throw UnsupportedRequestException(
+                'Each function must be an object.',
+              );
+            }
+            return <String, dynamic>{
+              'type': 'function',
+              'function': Map<String, dynamic>.from(function),
+            };
+          })
+          .toList(growable: false);
     }
     final dynamic tools = data['tools'];
-    if (tools is List && tools.any((dynamic tool) {
-      final dynamic function = tool is Map ? tool['function'] : null;
-      return function is Map && function['strict'] == true;
-    })) {
+    if (tools is List &&
+        tools.any((dynamic tool) {
+          final dynamic function = tool is Map ? tool['function'] : null;
+          return function is Map && function['strict'] == true;
+        })) {
       throw UnsupportedRequestException(
         'DeepSeek tool `strict: true` requires the Beta API.',
       );
@@ -168,7 +183,8 @@ class DeepSeekAdapter extends OpenAIAdapter {
       return content;
     } else {
       throw UnsupportedRequestException(
-          "DeepSeek chat completions only supports text content messages.");
+        "DeepSeek chat completions only supports text content messages.",
+      );
     }
   }
 }

@@ -309,6 +309,97 @@ See:
 - Examples: `/example/sdk_facade_example.dart`, `/example/sdk_protocol_facade_example.dart`
 - Tests: `/test/sdk_facade_test.dart`
 
+### Native Dart client
+
+Use `LiteOneApiClient.native(...)` to call providers directly from a Dart process or a Flutter mobile or desktop app. The host supplies the Base URL, credentials, model ID, and optional adapter. Native mode requires no Gateway server, configuration files, assets, or global Key Pool. The existing `LiteOneApiClient()` constructor still uses the Gateway's file-backed routing and keeps its existing SDK signatures.
+
+The Native client exposes OpenAI SDK-style Chat Completions and Responses, and uses the Messages request, response, and stream event types from [anthropic_sdk_dart](https://pub.dev/packages/anthropic_sdk_dart). Each protocol speaks its own wire format. Set the Base URL and model to values supported by the chosen upstream.
+
+```dart
+import 'package:lite_oneapi/lite_oneapi_client.dart';
+import 'package:lite_oneapi/lite_oneapi_anthropic.dart' as anthropic;
+
+Future<void> generate({
+  required String baseUrl,
+  required String apiKey,
+  required String model,
+  required LiteOneApiProtocol protocol,
+  String? adapter,
+}) async {
+  final client = LiteOneApiClient.native(
+    config: LiteOneApiClientConfig(baseUrl: baseUrl, apiKey: apiKey, adapter: adapter),
+    timeout: const Duration(minutes: 2),
+  );
+  try {
+    switch (protocol) {
+      case LiteOneApiProtocol.chatCompletions:
+        final completion = await client.chat.create(
+          model: model,
+          messages: [
+            OpenAIChatCompletionChoiceMessageModel(
+              role: OpenAIChatMessageRole.user,
+              content: [OpenAIChatCompletionChoiceMessageContentItemModel.text('Hello')],
+            ),
+          ],
+        );
+        print(completion.choices.first.message.content?.first.text);
+      case LiteOneApiProtocol.responses:
+        final response = await client.responses.create(model: model, input: 'Hello');
+        print(response.outputText);
+      case LiteOneApiProtocol.messages:
+        final message = await client.messages.create(
+          anthropic.MessageCreateRequest(
+            model: model,
+            maxTokens: 128,
+            messages: [anthropic.InputMessage.user('Hello')],
+          ),
+        );
+        print(message.text);
+    }
+  } finally {
+    client.close();
+  }
+}
+```
+
+Use `createStream` with the same generation inputs. Chat yields typed completion chunks, Responses yields event maps, and Messages yields typed Anthropic events. Use `createRaw(body)` for the adapted protocol response JSON and `createRawStream(body)` for decoded SSE frames including event names and IDs. See the [runnable example](example/embedded_example.dart) for all three formats and a Ctrl+C cancellation handler.
+
+#### Providers and upstream URLs
+
+```dart
+final protocols = LiteOneApiRegistry.listProtocols();
+final providers = LiteOneApiRegistry.listProviders(protocol: LiteOneApiProtocol.messages);
+final supported = LiteOneApiRegistry.supportsProvider(
+  protocol: LiteOneApiProtocol.messages,
+  adapter: 'deepseek',
+);
+```
+
+Registry results are read-only and include the registered adapter IDs, names, and available default Base URLs and endpoints. Use your selected provider's Base URL explicitly in the client.
+
+- Omit `adapter` or use `openai_compatible` for Chat Completions and Responses, or `anthropic_compatible` for Messages. This uses the standard protocol path.
+- A named provider such as `qwen` or `deepseek` uses its native route and authentication on the configured origin. Deployment prefixes and version paths are accounted for, and a recognized complete endpoint is used as supplied.
+- An explicit `endpoint` takes priority. A leading slash specifies a path from the configured origin. A relative path is joined to the deployment path in `baseUrl`. Use an explicit endpoint for a custom route whose suffix differs from the protocol's usual endpoint.
+- Provide additional headers in `LiteOneApiClientConfig.headers`. The adapter supplies its expected credential header from `apiKey` when an explicit value is absent. Native requests do not follow redirects.
+
+#### Cancellation, errors, and Flutter
+
+```dart
+final token = LiteOneApiCancelToken();
+final request = client.withRequestOptions(
+  cancelToken: token,
+  timeout: const Duration(seconds: 60),
+);
+final events = request.responses.createStream(model: model, input: 'Hello');
+// Subscribe to events. Call token.cancel() from the Stop button.
+```
+
+Use one token per generation. Cancellation works while waiting for headers and while reading SSE. An optional timeout covers the entire request, including the stream. The Native client owns its HTTP connections. Call `close()` when disposing the client or switching accounts. Request views share the owning client's lifecycle.
+
+Catch `LiteOneApiException` to inspect `kind`, `httpStatusCode`, and the sanitized message. In-band protocol errors in raw SSE remain protocol events. Native logging is opt-in via `onLog` and leaves the host logger configuration alone.
+
+Add `lite_oneapi: ^0.6.1` to the Flutter app's dependencies. Native mode uses Dart IO on iOS, Android, macOS, Windows, and Linux. Use an HTTPS Base URL in production. Android release builds need the `INTERNET` manifest permission, and sandboxed macOS builds need the network client entitlement. Store account credentials in the host app's credential storage, and cancel in-flight generation when the screen is disposed. [Flutter networking setup](https://docs.flutter.dev/data-and-backend/networking)
+
 ### Adding a New Model
 
 1. Create a new adapter, e.g., `NewLLMAdapter`:

@@ -13,8 +13,13 @@ class LiteOneApiChatResponseMapper {
     final dynamic decoded = jsonDecode(rawJson);
     if (decoded is! Map<String, dynamic>) {
       throw StateError(
-          'lite_oneapi returned a non-object chat completion response.');
+        'lite_oneapi returned a non-object chat completion response.',
+      );
     }
+    return fromJsonMap(decoded);
+  }
+
+  static OpenAIChatCompletionModel fromJsonMap(Map<String, dynamic> decoded) {
     LiteOneApiErrorMapper.throwIfBusinessErrorMap(decoded, statusCode: 200);
     final OpenAIChatCompletionModel completion =
         OpenAIChatCompletionModel.fromMap(decoded);

@@ -1,7 +1,9 @@
 import 'dart:convert';
+
 import 'package:lite_oneapi/src/adapters/request.dart';
 import 'package:logging/logging.dart';
 import 'package:shelf/shelf.dart';
+
 import '../api/meta.dart';
 import '../config.dart';
 import '../utils/logger.dart';
@@ -41,16 +43,27 @@ abstract class LLMAdapter {
     try {
       requestMethod = getRequestMethod(request, meta);
       requestURL = getRequestURL(request, meta);
-      logger.log(LogModule.adapter, "doRequestHelper",
-          detail: "requestURL: $requestURL", level: Level.FINEST);
+      logger.log(
+        LogModule.adapter,
+        "doRequestHelper",
+        detail: "method: $requestMethod",
+        level: Level.FINEST,
+      );
       final Map<String, String> headers = setupRequestHeaders(request, meta);
-      logger.log(LogModule.adapter, "doRequestHelper",
-          detail: "API headers: ${jsonEncode(_redactHeaders(headers))}",
-          level: Level.FINEST);
+      logger.log(
+        LogModule.adapter,
+        "doRequestHelper",
+        detail: "headerCount: ${headers.length}",
+        level: Level.FINEST,
+      );
       newHeaders = _filterHeaders(headers, meta);
       requestBody = jsonEncode(await convertRequest(request, meta));
-      logger.log(LogModule.adapter, "doRequestHelper",
-          detail: "adaptRequestBody: $requestBody", level: Level.FINEST);
+      logger.log(
+        LogModule.adapter,
+        "doRequestHelper",
+        detail: "bodyLength: ${requestBody.length}",
+        level: Level.FINEST,
+      );
     } catch (_) {
       _releaseApiKey(meta);
       rethrow;
@@ -58,13 +71,21 @@ abstract class LLMAdapter {
 
     if (meta.isStream) {
       Response response = await ApiClient.requestSSE(
-          requestMethod, requestURL, newHeaders, requestBody,
-          onRequestSent: () async => _releaseApiKey(meta));
+        requestMethod,
+        requestURL,
+        newHeaders,
+        requestBody,
+        onRequestSent: () async => _releaseApiKey(meta),
+      );
       return doResponse(response, meta);
     } else {
       Response response = await ApiClient.request(
-          requestMethod, requestURL, newHeaders, requestBody,
-          onRequestSent: () async => _releaseApiKey(meta));
+        requestMethod,
+        requestURL,
+        newHeaders,
+        requestBody,
+        onRequestSent: () async => _releaseApiKey(meta),
+      );
       return doResponse(response, meta);
     }
   }
@@ -113,15 +134,6 @@ abstract class LLMAdapter {
     }
     return null;
   }
-
-  Map<String, String> _redactHeaders(Map<String, String> headers) =>
-      headers.map((String key, String value) {
-        final String normalized = key.toLowerCase();
-        final bool isSecret = normalized == 'authorization' ||
-            normalized == 'api-key' ||
-            normalized == 'x-api-key';
-        return MapEntry<String, String>(key, isSecret ? '[REDACTED]' : value);
-      });
 
   void _releaseApiKey(Meta meta) {
     final key = meta.indexApiKey;

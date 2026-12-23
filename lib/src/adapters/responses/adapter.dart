@@ -21,7 +21,9 @@ abstract class ResponsesAdapter extends LLMAdapter {
 
   @override
   String getRequestURL(Request request, Meta meta) {
-    final String path = meta.endpoint ??
+    if (meta.upstreamUri case final uri?) return uri.toString();
+    final String path =
+        meta.endpoint ??
         (meta.isCustomBaseUrl ? '/${request.url.path}' : endpointPath);
     String baseUrl = meta.baseUrl;
     if (!meta.isCustomBaseUrl && hostOverride != null) {
@@ -32,11 +34,13 @@ abstract class ResponsesAdapter extends LLMAdapter {
 
   @override
   Map<String, String> setupRequestHeaders(Request request, Meta meta) {
-    final Map<String, String> headers =
-        Map<String, String>.from(request.headers);
+    final Map<String, String> headers = Map<String, String>.from(
+      request.headers,
+    );
     headers['content-type'] = 'application/json';
-    headers['accept'] =
-        meta.isStream ? 'text/event-stream' : 'application/json';
+    headers['accept'] = meta.isStream
+        ? 'text/event-stream'
+        : 'application/json';
     if (enableDashscopeSseHeader && meta.isStream) {
       headers['x-dashscope-sse'] = 'enable';
     }
@@ -45,7 +49,9 @@ abstract class ResponsesAdapter extends LLMAdapter {
 
   @override
   Future<Map<String, dynamic>> convertRequest(
-      Request request, Meta meta) async {
+    Request request,
+    Meta meta,
+  ) async {
     final Map<String, dynamic> body = jsonDecode(meta.requestBody);
     return ResponsesRequest.fromJson(body).toJson();
   }
@@ -62,15 +68,18 @@ abstract class ResponsesAdapter extends LLMAdapter {
     final List<String> baseSegments = base.pathSegments
         .where((String segment) => segment.isNotEmpty)
         .toList();
-    final List<String> routeSegments =
-        path.split('/').where((String segment) => segment.isNotEmpty).toList();
+    final List<String> routeSegments = path
+        .split('/')
+        .where((String segment) => segment.isNotEmpty)
+        .toList();
     int overlap = 0;
     final int maxOverlap = baseSegments.length < routeSegments.length
         ? baseSegments.length
         : routeSegments.length;
     for (int count = maxOverlap; count > 0; count--) {
-      final List<String> suffix =
-          baseSegments.sublist(baseSegments.length - count);
+      final List<String> suffix = baseSegments.sublist(
+        baseSegments.length - count,
+      );
       final List<String> prefix = routeSegments.sublist(0, count);
       if (_sameSegments(suffix, prefix)) {
         overlap = count;

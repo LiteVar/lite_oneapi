@@ -16,16 +16,16 @@ import '../config/client_config.dart';
 import '../mapper/chat_response.dart';
 import '../mapper/chat_stream_response.dart';
 import '../mapper/error_mapper.dart';
+import '../native/exception.dart';
+import '../native/gateway.dart';
+import '../registry.dart';
 
 /// Chat Completions using SDK models and Lite OneAPI's in-process routing.
 class LiteOneApiChat implements OpenAIChatBase {
   final LiteOneApiClientConfig config;
   final LiteOneApiGatewayService gatewayService;
 
-  const LiteOneApiChat({
-    required this.config,
-    required this.gatewayService,
-  });
+  const LiteOneApiChat({required this.config, required this.gatewayService});
 
   @override
   String get endpoint => 'chat/completions';
@@ -56,7 +56,7 @@ class LiteOneApiChat implements OpenAIChatBase {
     Map<String, dynamic>? thinking,
     Map<String, dynamic>? extraBody,
   }) async {
-    final Map<String, dynamic> requestBody = LiteOneApiChatRequestBuilder(
+    Map<String, dynamic> buildRequest() => LiteOneApiChatRequestBuilder(
       config: config,
       model: model,
       messages: messages,
@@ -83,8 +83,16 @@ class LiteOneApiChat implements OpenAIChatBase {
       stream: false,
     ).build();
 
+    final gateway = gatewayService;
+    if (gateway is NativeGatewayService) {
+      return gateway.readJson(LiteOneApiProtocol.chatCompletions, () {
+        _validateHttpClient(client);
+        return buildRequest();
+      }, LiteOneApiChatResponseMapper.fromJsonMap);
+    }
+
     final response = await gatewayService.handleJsonRequest(
-      payload: jsonEncode(requestBody),
+      payload: jsonEncode(buildRequest()),
       requestPath: config.chatCompletionsPath,
       requestHeaders: _buildHeaders(),
     );
@@ -126,8 +134,8 @@ class LiteOneApiChat implements OpenAIChatBase {
     bool? enableThinking,
     Map<String, dynamic>? thinking,
     Map<String, dynamic>? extraBody,
-  }) async* {
-    final Map<String, dynamic> requestBody = LiteOneApiChatRequestBuilder(
+  }) {
+    Map<String, dynamic> buildRequest() => LiteOneApiChatRequestBuilder(
       config: config,
       model: model,
       messages: messages,
@@ -153,8 +161,29 @@ class LiteOneApiChat implements OpenAIChatBase {
       stream: true,
     ).build();
 
+    final gateway = gatewayService;
+    if (gateway is NativeGatewayService) {
+      return gateway.readEvents(
+        LiteOneApiProtocol.chatCompletions,
+        () {
+          _validateHttpClient(client);
+          return buildRequest();
+        },
+        (event, status) => LiteOneApiChatStreamResponseMapper.fromJsonMap(
+          event.data,
+          statusCode: status,
+        ),
+      );
+    }
+
+    return _legacyStream(buildRequest);
+  }
+
+  Stream<OpenAIStreamChatCompletionModel> _legacyStream(
+    Map<String, dynamic> Function() buildRequest,
+  ) async* {
     final response = await gatewayService.handleJsonRequest(
-      payload: jsonEncode(requestBody),
+      payload: jsonEncode(buildRequest()),
       requestPath: config.chatCompletionsPath,
       requestHeaders: _buildHeaders(),
     );
@@ -223,6 +252,15 @@ class LiteOneApiChat implements OpenAIChatBase {
       thinking: thinking,
       extraBody: extraBody,
     );
+  }
+
+  void _validateHttpClient(http.Client? client) {
+    if (client != null) {
+      throw LiteOneApiException(
+        LiteOneApiErrorKind.configuration,
+        'The Native client manages its own HTTP transport.',
+      );
+    }
   }
 
   Map<String, String> _buildHeaders() {

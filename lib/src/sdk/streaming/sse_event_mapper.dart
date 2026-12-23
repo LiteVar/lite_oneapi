@@ -6,17 +6,21 @@ class LiteOneApiSseEventMapper {
   const LiteOneApiSseEventMapper._();
 
   static Stream<LiteOneApiSseEvent> fromByteStream(
-    Stream<List<int>> byteStream,
-  ) async* {
+    Stream<List<int>> byteStream, {
+    bool stopAtDone = false,
+  }) async* {
     String pendingLine = '';
     String? eventName;
     String? id;
     final List<String> dataLines = <String>[];
+    var done = false;
 
     Stream<LiteOneApiSseEvent> dispatchFrame() async* {
       if (dataLines.isNotEmpty) {
         final String rawData = dataLines.join('\n');
-        if (rawData != '[DONE]') {
+        if (rawData == '[DONE]') {
+          done = stopAtDone;
+        } else {
           final dynamic decoded = jsonDecode(rawData);
           if (decoded is! Map<String, dynamic>) {
             throw const FormatException(
@@ -24,7 +28,9 @@ class LiteOneApiSseEventMapper {
             );
           }
           yield LiteOneApiSseEvent(
-            eventName: eventName ?? decoded['type'] as String?,
+            eventName:
+                eventName ??
+                (decoded['type'] is String ? decoded['type'] as String : null),
             id: id,
             data: decoded,
           );
@@ -64,6 +70,7 @@ class LiteOneApiSseEventMapper {
         if (line.endsWith('\r')) line = line.substring(0, line.length - 1);
         if (line.isEmpty) {
           yield* dispatchFrame();
+          if (done) return;
         } else {
           acceptLine(line);
         }

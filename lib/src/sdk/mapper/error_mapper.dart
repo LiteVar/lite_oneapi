@@ -1,9 +1,13 @@
 import 'dart:convert';
 
-import 'package:dart_openai_sdk/dart_openai_sdk.dart' show RequestFailedException;
+import 'package:dart_openai_sdk/dart_openai_sdk.dart'
+    show RequestFailedException;
 
 class LiteOneApiErrorMapper {
   const LiteOneApiErrorMapper._();
+
+  static bool hasBusinessError(Map<String, dynamic> body) =>
+      _isOpenAiError(body) || _isRemoteBusinessError(body);
 
   static void throwIfBusinessErrorMap(
     Map<String, dynamic> body, {
@@ -12,24 +16,23 @@ class LiteOneApiErrorMapper {
     if (_isOpenAiError(body)) {
       final dynamic error = body['error'];
       if (error is Map<String, dynamic>) {
-        final String message = error['message']?.toString() ?? jsonEncode(error);
+        final String message =
+            error['message']?.toString() ?? jsonEncode(error);
         throw RequestFailedException(message, statusCode);
       }
       throw RequestFailedException(error.toString(), statusCode);
     }
 
     if (_isRemoteBusinessError(body)) {
-      final String message = body['message']?.toString() ??
+      final String message =
+          body['message']?.toString() ??
           body['data']?.toString() ??
           'Remote service error (code: ${body['code']})';
       throw RequestFailedException(message, statusCode);
     }
   }
 
-  static String extractErrorMessage(
-    String rawBody, {
-    required int statusCode,
-  }) {
+  static String extractErrorMessage(String rawBody, {required int statusCode}) {
     try {
       final dynamic decoded = jsonDecode(rawBody);
       if (decoded is Map<String, dynamic>) {

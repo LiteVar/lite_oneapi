@@ -1,5 +1,7 @@
 import 'dart:convert';
+
 import 'package:shelf/shelf.dart';
+
 import '../../adapter.dart';
 import '../../request_compatibility_patch.dart';
 import '../../reasoning_compatibility.dart';
@@ -27,6 +29,7 @@ class OpenAIAdapter extends LLMAdapter {
   }
 
   String buildRequestUrl(Meta meta, String defaultPath) {
+    if (meta.upstreamUri case final uri?) return uri.toString();
     final String baseUrl = meta.baseUrl.endsWith("/")
         ? meta.baseUrl.substring(0, meta.baseUrl.length - 1)
         : meta.baseUrl;
@@ -37,8 +40,9 @@ class OpenAIAdapter extends LLMAdapter {
 
     final List<String> baseSegments = _basePathSegments(baseUrl);
     final List<String> defaultSegments = _pathSegments(defaultPath);
-    final List<String> defaultTailSegments =
-        _dropLeadingVersion(defaultSegments);
+    final List<String> defaultTailSegments = _dropLeadingVersion(
+      defaultSegments,
+    );
 
     if (_endsWithEquivalentSegments(baseSegments, defaultSegments)) {
       return baseUrl;
@@ -76,7 +80,9 @@ class OpenAIAdapter extends LLMAdapter {
   }
 
   bool _endsWithEquivalentSegments(
-      List<String> baseSegments, List<String> defaultSegments) {
+    List<String> baseSegments,
+    List<String> defaultSegments,
+  ) {
     if (baseSegments.length < defaultSegments.length) {
       return false;
     }
@@ -113,11 +119,13 @@ class OpenAIAdapter extends LLMAdapter {
     headers.addAll(request.headers);
     headers.removeWhere((key, value) => key.toLowerCase() == 'x-dashscope-sse');
     if (meta.isStream) {
-      if (headers["Accept"] != "text/event-stream")
+      if (headers["Accept"] != "text/event-stream") {
         headers["Accept"] = "text/event-stream";
+      }
     } else {
-      if (headers["Accept"] != "application/json")
+      if (headers["Accept"] != "application/json") {
         headers["Accept"] = "application/json";
+      }
     }
 
     return headers;
@@ -125,7 +133,9 @@ class OpenAIAdapter extends LLMAdapter {
 
   @override
   Future<Map<String, dynamic>> convertRequest(
-      Request request, Meta meta) async {
+    Request request,
+    Meta meta,
+  ) async {
     final Map<String, dynamic> requestBody = jsonDecode(meta.requestBody);
     ReasoningCompatibility.apply(
       body: requestBody,

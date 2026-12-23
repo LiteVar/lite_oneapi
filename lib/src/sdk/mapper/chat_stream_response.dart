@@ -1,13 +1,23 @@
 import 'dart:convert';
 
 import 'package:dart_openai_sdk/dart_openai_sdk.dart'
-    show OpenAIStreamChatCompletionModel, RequestFailedException;
+    show OpenAIStreamChatCompletionModel;
 
 import 'error_mapper.dart';
 import 'encrypted_content.dart';
 
 class LiteOneApiChatStreamResponseMapper {
   const LiteOneApiChatStreamResponseMapper._();
+
+  static OpenAIStreamChatCompletionModel fromJsonMap(
+    Map<String, dynamic> json, {
+    required int statusCode,
+  }) {
+    LiteOneApiErrorMapper.throwIfBusinessErrorMap(json, statusCode: statusCode);
+    final chunk = OpenAIStreamChatCompletionModel.fromMap(json);
+    LiteOneApiEncryptedContent.attachStreamChunk(json, chunk);
+    return chunk;
+  }
 
   static Stream<OpenAIStreamChatCompletionModel> fromSseByteStream(
     Stream<List<int>> stream, {
@@ -37,23 +47,15 @@ class LiteOneApiChatStreamResponseMapper {
           if (decodedJson is! Map<String, dynamic>) {
             throw StateError('lite_oneapi stream returned a non-object chunk.');
           }
-          try {
-            LiteOneApiErrorMapper.throwIfBusinessErrorMap(decodedJson,
-                statusCode: statusCode);
-          } on RequestFailedException {
-            rethrow;
-          }
-          final OpenAIStreamChatCompletionModel chunk =
-              OpenAIStreamChatCompletionModel.fromMap(decodedJson);
-          LiteOneApiEncryptedContent.attachStreamChunk(decodedJson, chunk);
-          yield chunk;
+          yield fromJsonMap(decodedJson, statusCode: statusCode);
         }
       }
     }
 
     if (byteBuffer.isNotEmpty) {
-      final String decoded =
-          utf8.decode(byteBuffer, allowMalformed: true).trim();
+      final String decoded = utf8
+          .decode(byteBuffer, allowMalformed: true)
+          .trim();
       if (decoded.isNotEmpty) {
         final String? data = _extractData(decoded);
         if (data != null && data != '[DONE]') {
@@ -61,12 +63,7 @@ class LiteOneApiChatStreamResponseMapper {
           if (decodedJson is! Map<String, dynamic>) {
             throw StateError('lite_oneapi stream returned a non-object chunk.');
           }
-          LiteOneApiErrorMapper.throwIfBusinessErrorMap(decodedJson,
-              statusCode: statusCode);
-          final OpenAIStreamChatCompletionModel chunk =
-              OpenAIStreamChatCompletionModel.fromMap(decodedJson);
-          LiteOneApiEncryptedContent.attachStreamChunk(decodedJson, chunk);
-          yield chunk;
+          yield fromJsonMap(decodedJson, statusCode: statusCode);
         }
       }
     }

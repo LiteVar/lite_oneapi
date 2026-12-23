@@ -8,35 +8,34 @@ import '../../streaming_response_normalizer.dart';
 class MiniMaxResponseHandler implements ResponseHandler {
   @override
   Response handle(Response response) {
-    final Future<List<int>> rewrittenBody =
-        response.readAsString().then((String body) {
+    final Future<List<int>> rewrittenBody = response.readAsString().then((
+      String body,
+    ) {
       final dynamic decoded = jsonDecode(body);
       if (decoded is! Map<String, dynamic>) {
         return utf8.encode(body);
       }
-      final Map<String, dynamic> rewritten =
-          _rewriteCompletionResponse(decoded);
+      final Map<String, dynamic> rewritten = _rewriteCompletionResponse(
+        decoded,
+      );
       return utf8.encode(jsonEncode(rewritten));
     });
 
     return response.change(
       body: Stream<List<int>>.fromFuture(rewrittenBody),
-      headers: {
-        ...response.headers,
-        'content-type': 'application/json',
-      },
+      headers: {...response.headers, 'content-type': 'application/json'},
     );
   }
 
   @override
   Response handleStream(Response response) {
-    final Stream<List<int>> transformed = _transformSse(response.read());
+    final Stream<List<int>> transformed = _transformSse(
+      response.read(),
+      preserveEventFields: response.context['lite_oneapi.native'] == true,
+    );
     return response.change(
       body: transformed,
-      headers: {
-        ...response.headers,
-        'content-type': 'text/event-stream',
-      },
+      headers: {...response.headers, 'content-type': 'text/event-stream'},
     );
   }
 
@@ -72,7 +71,10 @@ class MiniMaxResponseHandler implements ResponseHandler {
     return StreamingResponseNormalizer.normalizeChunk(json);
   }
 
-  Stream<List<int>> _transformSse(Stream<List<int>> stream) async* {
+  Stream<List<int>> _transformSse(
+    Stream<List<int>> stream, {
+    required bool preserveEventFields,
+  }) async* {
     final StringBuffer buffer = StringBuffer();
     final Map<String, _MiniMaxStreamState> stateByChoice =
         <String, _MiniMaxStreamState>{};
@@ -80,6 +82,7 @@ class MiniMaxResponseHandler implements ResponseHandler {
     await for (final String chunk in utf8.decoder.bind(stream)) {
       buffer.write(chunk);
       String current = buffer.toString();
+      if (preserveEventFields) current = current.replaceAll('\r\n', '\n');
       int delimiterIndex = current.indexOf('\n\n');
 
       while (delimiterIndex != -1) {
@@ -92,9 +95,17 @@ class MiniMaxResponseHandler implements ResponseHandler {
         } else {
           final dynamic decoded = jsonDecode(data);
           if (decoded is Map<String, dynamic>) {
-            final Map<String, dynamic> rewritten =
-                _rewriteStreamChunk(decoded, stateByChoice);
-            yield utf8.encode('data: ${jsonEncode(rewritten)}\n\n');
+            final Map<String, dynamic> rewritten = _rewriteStreamChunk(
+              decoded,
+              stateByChoice,
+            );
+            yield utf8.encode(
+              StreamingResponseNormalizer.writeSseData(
+                frame,
+                rewritten,
+                preserveEventFields,
+              ),
+            );
           } else {
             yield utf8.encode('$frame\n\n');
           }
@@ -116,9 +127,17 @@ class MiniMaxResponseHandler implements ResponseHandler {
       } else {
         final dynamic decoded = jsonDecode(data);
         if (decoded is Map<String, dynamic>) {
-          final Map<String, dynamic> rewritten =
-              _rewriteStreamChunk(decoded, stateByChoice);
-          yield utf8.encode('data: ${jsonEncode(rewritten)}\n\n');
+          final Map<String, dynamic> rewritten = _rewriteStreamChunk(
+            decoded,
+            stateByChoice,
+          );
+          yield utf8.encode(
+            StreamingResponseNormalizer.writeSseData(
+              remaining,
+              rewritten,
+              preserveEventFields,
+            ),
+          );
         } else {
           yield utf8.encode('$remaining\n\n');
         }
@@ -184,8 +203,9 @@ class MiniMaxResponseHandler implements ResponseHandler {
   }
 
   _ReasoningProjection _projectNonStreamMessage(Map<String, dynamic> message) {
-    final String? reasoningDetails =
-        _flattenReasoningDetails(message['reasoning_details']);
+    final String? reasoningDetails = _flattenReasoningDetails(
+      message['reasoning_details'],
+    );
     final dynamic rawContent = message['content'];
     final String? content = rawContent is String ? rawContent : null;
 
@@ -212,8 +232,9 @@ class MiniMaxResponseHandler implements ResponseHandler {
   }
 
   _ReasoningProjection _projectStreamDelta(Map<String, dynamic> delta) {
-    final String? reasoningDetails =
-        _flattenReasoningDetails(delta['reasoning_details']);
+    final String? reasoningDetails = _flattenReasoningDetails(
+      delta['reasoning_details'],
+    );
     final dynamic rawContent = delta['content'];
     final String? content = rawContent is String ? rawContent : null;
 
@@ -288,8 +309,9 @@ class MiniMaxResponseHandler implements ResponseHandler {
 
   String _trimTrailingPartialTag(String value, String tag) {
     for (int i = tag.length - 1; i > 0; i--) {
-      final String suffix =
-          value.length >= i ? value.substring(value.length - i) : value;
+      final String suffix = value.length >= i
+          ? value.substring(value.length - i)
+          : value;
       if (tag.startsWith(suffix)) {
         return value.substring(0, value.length - suffix.length);
       }
@@ -368,10 +390,7 @@ class _ReasoningProjection {
   final String? content;
   final String? reasoningContent;
 
-  const _ReasoningProjection({
-    this.content,
-    this.reasoningContent,
-  });
+  const _ReasoningProjection({this.content, this.reasoningContent});
 }
 
 class _ParsedThinkContent {

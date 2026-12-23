@@ -1,3 +1,9 @@
+## 0.6.1
+
+- Add `LiteOneApiClient.native(...)` for file-free, in-process generation on Dart and Flutter mobile and desktop. Use explicit upstream settings with Chat Completions, OpenAI Responses, and typed Anthropic Messages. Existing Gateway and SDK calls retain their interfaces.
+- Add the read-only protocol and provider registry, provider-aware upstream paths, raw JSON and SSE access, request cancellation, deadlines, and structured errors.
+- Remove credentials and request payloads from detailed Gateway diagnostics. Native logging is opt-in and leaves application-wide logging untouched.
+
 ## 0.6.0
 
 - Upgrade `dart_openai_sdk` to 7.1.0 and implement its public `OpenAIChatBase` interface. Applications using the SDK's removed legacy Completions or Edits types through our exports must migrate to Chat Completions or Responses.

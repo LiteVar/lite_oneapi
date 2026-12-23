@@ -41,7 +41,10 @@ class StreamingResponseNormalizer {
     return chunk;
   }
 
-  static Stream<List<int>> normalizeSseStream(Stream<List<int>> stream) async* {
+  static Stream<List<int>> normalizeSseStream(
+    Stream<List<int>> stream, {
+    bool preserveEventFields = false,
+  }) async* {
     final List<int> byteBuffer = <int>[];
 
     await for (final List<int> chunk in stream) {
@@ -56,16 +59,19 @@ class StreamingResponseNormalizer {
         ..addAll(remainder);
 
       final String decoded = utf8.decode(complete, allowMalformed: true);
-      for (final String event in decoded.replaceAll('\r\n', '\n').split('\n\n')) {
+      for (final String event
+          in decoded.replaceAll('\r\n', '\n').split('\n\n')) {
         if (event.trim().isEmpty) continue;
-        yield utf8.encode(_normalizeFrame(event));
+        yield utf8.encode(_normalizeFrame(event, preserveEventFields));
       }
     }
 
     if (byteBuffer.isNotEmpty) {
-      final String decoded = utf8.decode(byteBuffer, allowMalformed: true).trim();
+      final String decoded = utf8
+          .decode(byteBuffer, allowMalformed: true)
+          .trim();
       if (decoded.isNotEmpty) {
-        yield utf8.encode(_normalizeFrame(decoded));
+        yield utf8.encode(_normalizeFrame(decoded, preserveEventFields));
       }
     }
   }
@@ -84,7 +90,7 @@ class StreamingResponseNormalizer {
     return -1;
   }
 
-  static String _normalizeFrame(String frame) {
+  static String _normalizeFrame(String frame, bool preserveEventFields) {
     final String? data = sseFrameData(frame);
     if (data == null || data == '[DONE]') {
       return '$frame\n\n';
@@ -96,7 +102,18 @@ class StreamingResponseNormalizer {
     }
 
     final Map<String, dynamic> normalized = normalizeChunk(decoded);
-    return 'data: ${jsonEncode(normalized)}\n\n';
+    return writeSseData(frame, normalized, preserveEventFields);
+  }
+
+  static String writeSseData(
+    String frame,
+    Map<String, dynamic> data,
+    bool preserveEventFields,
+  ) {
+    final fields = preserveEventFields
+        ? frame.split('\n').where((line) => !line.startsWith('data:'))
+        : const <String>[];
+    return [...fields, 'data: ${jsonEncode(data)}', '', ''].join('\n');
   }
 
   static String? sseFrameData(String frame) {
